@@ -7,8 +7,8 @@ import * as XLSX from 'xlsx';
 
 ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Title, Tooltip, Legend, Filler);
 
-// 🔴 ශිෂ්‍ය අංකය (ඉලක්කම් පමණක්) Auto-Generate කරන ෆන්ක්ෂන් එක
-const generateStudentNumericId = (alYear, center, isTheory, isRevision, isPaper, nic) => {
+// ශිෂ්‍ය අංකය (ඉලක්කම් පමණක්) Auto-Generate කරන ෆන්ක්ෂන් එක
+const generateStudentNumericId = (alYear, center, isTheory, isRevision, isPaper, nic, dynamicCenters = []) => {
   // වර්ෂයේ අවසන් ඉලක්කම් 2 එකතු කිරීම (2026 -> 08, 2027 -> 09, 2028 -> 10, 2029 -> 11)
   const lastTwo = String(alYear || '27').slice(-2);
   const yearSum = Number(lastTwo[0] || 0) + Number(lastTwo[1] || 0);
@@ -24,7 +24,7 @@ const generateStudentNumericId = (alYear, center, isTheory, isRevision, isPaper,
   else if (isRevision) classCode = '2';
   else if (isTheory) classCode = '1';
 
-  // මධ්‍යස්ථානය (මතුගම, කළුතර, ඕමත්ත, Online)
+  // මධ්‍යස්ථානය (Default: මතුගම, කළුතර, ඕමත්ත, Online + /api/centers හරහා අලුත් මධ්‍යස්ථාන)
   const c = (center || '').toLowerCase().trim();
   let centerCode = '09';
   if (c.includes('මතුගම') || c.includes('matugama') || c.includes('mathugama')) {
@@ -35,6 +35,13 @@ const generateStudentNumericId = (alYear, center, isTheory, isRevision, isPaper,
     centerCode = '03';
   } else if (c.includes('online') || c.includes('ඔන්ලයින්')) {
     centerCode = '04';
+  } else {
+    const matched = dynamicCenters.find(
+      (item) => (item.center || '').toLowerCase().trim() === c
+    );
+    if (matched && matched.code) {
+      centerCode = String(matched.code).padStart(2, '0');
+    }
   }
 
   // හැඳුනුම්පත් (NIC) අංකයේ අවසන් ඉලක්කම් 4
@@ -70,6 +77,11 @@ export default function AdminStudentsPage() {
   const [filteredStudents, setFilteredStudents] = useState([]);
   const [isFetchingStudents, setIsFetchingStudents] = useState(true);
 
+  // Dynamic A/L Years, Class Centers & Saved Centers (/api/classes & /api/centers)
+  const [availableYears, setAvailableYears] = useState(['2026', '2027', '2028', '2029']);
+  const [classCenters, setClassCenters] = useState([]);
+  const [savedCenters, setSavedCenters] = useState([]);
+
   const [searchTerm, setSearchTerm] = useState('');
   const [filterYear, setFilterYear] = useState('All');
   const [filterCenter, setFilterCenter] = useState('All');
@@ -82,14 +94,14 @@ export default function AdminStudentsPage() {
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [editStudentData, setEditStudentData] = useState(null);
 
-  // දැනට පුරවන දත්ත අනුව Auto-Generate වන අංකය
   const generatedStudentId = generateStudentNumericId(
     formData.alYear,
     formData.center,
     formData.isTheory,
     formData.isRevision,
     formData.isPaper,
-    formData.nic
+    formData.nic,
+    savedCenters
   );
 
   useEffect(() => {
@@ -102,6 +114,8 @@ export default function AdminStudentsPage() {
     } else {
       setIsAuthorized(true);
       fetchStudents();
+      fetchClasses();
+      fetchCenters();
     }
   }, [router]);
 
@@ -109,6 +123,33 @@ export default function AdminStudentsPage() {
     const newTheme = !isDarkMode;
     setIsDarkMode(newTheme);
     localStorage.setItem('theme', newTheme ? 'dark' : 'light');
+  };
+
+  const fetchClasses = async () => {
+    try {
+      const res = await fetch('/api/classes', { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (Array.isArray(data.classes) && data.classes.length > 0) {
+        const yearsFromClasses = data.classes.map(c => String(c.alYear)).filter(Boolean);
+        const centersFromClasses = data.classes.map(c => String(c.center).trim()).filter(Boolean);
+        setAvailableYears(prev => [...new Set([...prev, ...yearsFromClasses])].sort());
+        setClassCenters([...new Set(centersFromClasses)]);
+      }
+    } catch (error) {
+      console.error("Error fetching classes:", error);
+    }
+  };
+
+  const fetchCenters = async () => {
+    try {
+      const res = await fetch('/api/centers', { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+      setSavedCenters(Array.isArray(data.centers) ? data.centers : []);
+    } catch (error) {
+      console.error("Error fetching centers:", error);
+    }
   };
 
   const fetchStudents = async () => {
@@ -130,10 +171,46 @@ export default function AdminStudentsPage() {
     }
   };
 
-  // ප්‍රධාන මධ්‍යස්ථාන 4 + Database එකේ ඇති අනෙක් මධ්‍යස්ථාන
   const defaultCenters = ['මතුගම', 'කළුතර', 'ඕමත්ත', 'Online'];
-  const uniqueCenters = [...new Set([...defaultCenters, ...students.map(s => s.center).filter(Boolean)])];
-  const uniqueYears = [...new Set(students.map(s => s.alYear).filter(Boolean))].sort();
+  const uniqueCenters = [
+    ...new Set([
+      ...defaultCenters,
+      ...savedCenters.map(c => c.center).filter(Boolean),
+      ...classCenters,
+      ...students.map(s => s.center).filter(Boolean)
+    ])
+  ];
+  const uniqueYears = [...new Set([...availableYears, ...students.map(s => s.alYear).filter(Boolean)])].sort();
+
+  // මධ්‍යස්ථානය අනුව Institute නම් එකතු කර datalist එකේ පෙන්වීමට සැකසීම
+  const centerInstitutesMap = {};
+  savedCenters.forEach((item) => {
+    const name = (item.center || '').trim();
+    if (!name) return;
+    if (!centerInstitutesMap[name]) centerInstitutesMap[name] = [];
+    if (item.institute && !centerInstitutesMap[name].includes(item.institute)) {
+      centerInstitutesMap[name].push(item.institute);
+    }
+  });
+  const centerOptions = uniqueCenters.map((c) => ({
+    center: c,
+    institutes: (centerInstitutesMap[c] || []).join(', ')
+  }));
+
+  // අලුතින් එක් කළ මධ්‍යස්ථාන කේත Admin Note එකේ පෙන්වීමට (කේතය අනුව)
+  const customCenterCodes = Object.values(
+    savedCenters.reduce((acc, item) => {
+      const code = String(item.code || '');
+      if (!code || ['01', '02', '03', '04', '09'].includes(code)) return acc;
+      if (!acc[code]) {
+        acc[code] = { code, center: item.center, institutes: [] };
+      }
+      if (item.institute && !acc[code].institutes.includes(item.institute)) {
+        acc[code].institutes.push(item.institute);
+      }
+      return acc;
+    }, {})
+  );
 
   useEffect(() => {
     let result = students;
@@ -276,7 +353,7 @@ export default function AdminStudentsPage() {
           if (!name || !phone) continue;
 
           const bulkStudentId = nic
-            ? generateStudentNumericId(bulkSettings.alYear, bulkSettings.center, bulkSettings.isTheory, bulkSettings.isRevision, bulkSettings.isPaper, nic)
+            ? generateStudentNumericId(bulkSettings.alYear, bulkSettings.center, bulkSettings.isTheory, bulkSettings.isRevision, bulkSettings.isPaper, nic, savedCenters)
             : '';
 
           try {
@@ -317,6 +394,7 @@ export default function AdminStudentsPage() {
       id: student._id,
       name: student.name,
       nic: student.nic || '',
+      existingStudentId: student.studentId || '',
       email: student.email,
       password: '',
       alYear: student.alYear || '2027',
@@ -343,14 +421,18 @@ export default function AdminStudentsPage() {
       return;
     }
 
-    const updatedStudentId = generateStudentNumericId(
-      editStudentData.alYear,
-      editStudentData.center,
-      editStudentData.isTheory,
-      editStudentData.isRevision,
-      editStudentData.isPaper,
-      editStudentData.nic
-    );
+    const hasNic = editStudentData.nic && String(editStudentData.nic).replace(/\D/g, '').length > 0;
+    const updatedStudentId = hasNic
+      ? generateStudentNumericId(
+          editStudentData.alYear,
+          editStudentData.center,
+          editStudentData.isTheory,
+          editStudentData.isRevision,
+          editStudentData.isPaper,
+          editStudentData.nic,
+          savedCenters
+        )
+      : (editStudentData.existingStudentId || '');
 
     try {
       const payload = {
@@ -446,7 +528,6 @@ export default function AdminStudentsPage() {
 
   return (
     <div className={`font-sans flex h-screen overflow-hidden transition-colors duration-300 ${bgMain}`}>
-      {/* පැහැදිලිව පෙනෙන සහ මවුස් එකෙන් ඇදිය හැකි Scrollbar Style */}
       <style jsx global>{`
         .custom-scrollbar::-webkit-scrollbar {
           width: 8px;
@@ -465,6 +546,15 @@ export default function AdminStudentsPage() {
         }
       `}</style>
 
+      {/* Single Add, Bulk Upload සහ Edit Modal තුනටම පොදු Datalist */}
+      <datalist id="center-options">
+        {centerOptions.map((item, i) => (
+          <option key={i} value={item.center}>
+            {item.institutes ? `${item.center} (${item.institutes})` : item.center}
+          </option>
+        ))}
+      </datalist>
+
       <div className={`fixed inset-0 bg-black/60 z-40 md:hidden transition-opacity ${isSidebarOpen ? 'opacity-100' : 'opacity-0 pointer-events-none'}`} onClick={() => setIsSidebarOpen(false)}></div>
 
       <aside className={`w-64 bg-slate-950 text-white flex flex-col fixed inset-y-0 left-0 z-50 transform ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full'} md:translate-x-0 md:static transition-transform duration-300 shadow-xl border-r border-slate-800 shrink-0`}>
@@ -475,6 +565,7 @@ export default function AdminStudentsPage() {
         <nav className="flex-1 p-4 space-y-2 overflow-y-auto custom-scrollbar">
           <a href="#" onClick={(e) => { e.preventDefault(); router.push('/admin'); }} className="flex items-center space-x-3 hover:bg-slate-800 px-4 py-3 rounded-xl transition text-gray-300 hover:text-white"><span>🏠</span><span>මුල් තිරය</span></a>
           <a href="#" onClick={(e) => { e.preventDefault(); router.push('/admin/students'); }} className="flex items-center space-x-3 bg-blue-600 px-4 py-3 rounded-xl text-white font-bold shadow-md"><span>👥</span><span>සිසුන් කළමනාකරණය</span></a>
+          <a href="#" onClick={(e) => { e.preventDefault(); router.push('/admin/classes'); }} className="flex items-center space-x-3 hover:bg-slate-800 px-4 py-3 rounded-xl transition text-gray-300 hover:text-white"><span>📅</span><span>පන්ති කළමනාකරණය</span></a>
           <a href="#" onClick={(e) => { e.preventDefault(); router.push('/admin/attendance'); }} className="flex items-center space-x-3 hover:bg-slate-800 px-4 py-3 rounded-xl transition text-gray-300 hover:text-white"><span>✅</span><span>පැමිණීම (Attendance)</span></a>
           <a href="#" onClick={(e) => { e.preventDefault(); router.push('/admin/videos'); }} className="flex items-center space-x-3 hover:bg-slate-800 px-4 py-3 rounded-xl transition text-gray-300 hover:text-white"><span>📺</span><span>වීඩියෝ පාඩම්</span></a>
           <a href="#" onClick={(e) => { e.preventDefault(); router.push('/admin/tutes'); }} className="flex items-center space-x-3 hover:bg-slate-800 px-4 py-3 rounded-xl transition text-gray-300 hover:text-white"><span>📚</span><span>නිබන්ධන</span></a>
@@ -483,7 +574,6 @@ export default function AdminStudentsPage() {
         </nav>
       </aside>
 
-      {/* ඕනෑම තිරයකට ගැළපෙන සහ දෙපැත්ත වෙන වෙනම Scroll වන Main Area */}
       <main className="flex-1 flex flex-col h-screen overflow-y-auto lg:overflow-hidden relative scroll-smooth">
         <header className={`${headerBg} p-4 flex justify-between items-center sticky top-0 z-30 shrink-0 transition-colors duration-300`}>
           <div className="flex items-center">
@@ -520,7 +610,6 @@ export default function AdminStudentsPage() {
                   {msg.text && <div className={`p-3 mb-4 rounded-lg text-sm font-bold text-center ${msg.type === 'error' ? 'bg-red-100 text-red-700' : 'bg-green-100 text-green-700'}`}>{msg.text}</div>}
                 </div>
 
-                {/* වම් පැත්තේ Scroll වන කොටස */}
                 <div className="flex-1 overflow-y-auto pr-2 custom-scrollbar">
                   {/* --- Single Add Form --- */}
                   {addMode === 'single' && (
@@ -548,18 +637,14 @@ export default function AdminStudentsPage() {
                         <div>
                           <label className={`block text-xs font-bold mb-1 ${isDarkMode ? 'text-slate-300' : 'text-gray-700'}`}>A/L වර්ෂය</label>
                           <select value={formData.alYear} onChange={(e) => setFormData({...formData, alYear: e.target.value})} className={`w-full px-3 py-3 rounded-xl border outline-none transition ${inputBg}`}>
-                            <option value="2026">2026</option>
-                            <option value="2027">2027</option>
-                            <option value="2028">2028</option>
-                            <option value="2029">2029</option>
+                            {uniqueYears.map((y) => (
+                              <option key={y} value={y}>{y}</option>
+                            ))}
                           </select>
                         </div>
                         <div>
                           <label className={`block text-xs font-bold mb-1 ${isDarkMode ? 'text-slate-300' : 'text-gray-700'}`}>මධ්‍යස්ථානය</label>
                           <input list="center-options" type="text" required value={formData.center} onChange={(e) => setFormData({...formData, center: e.target.value})} className={`w-full px-3 py-3 rounded-xl border outline-none transition ${inputBg}`} placeholder="මතුගම / කළුතර / ඕමත්ත"/>
-                          <datalist id="center-options">
-                            {uniqueCenters.map((c, i) => <option key={i} value={c} />)}
-                          </datalist>
                         </div>
                       </div>
 
@@ -581,7 +666,6 @@ export default function AdminStudentsPage() {
                         </div>
                       </div>
 
-                      {/* Auto-Generated ශිෂ්‍ය අංකය පෙන්වන කොටුව */}
                       <div className={`p-3.5 rounded-xl border flex items-center justify-between ${isDarkMode ? 'bg-slate-800/80 border-blue-800/60' : 'bg-blue-50 border-blue-200'}`}>
                         <span className={`text-xs font-bold ${isDarkMode ? 'text-slate-300' : 'text-slate-700'}`}>Auto-Generated ශිෂ්‍ය අංකය:</span>
                         <span className={`text-lg font-black tracking-widest ${isDarkMode ? 'text-blue-400' : 'text-blue-700'}`}>
@@ -593,12 +677,14 @@ export default function AdminStudentsPage() {
                         {loading ? 'රැඳී සිටින්න...' : 'සිසුවා ලියාපදිංචි කරන්න'}
                       </button>
 
-                      {/* Admin සඳහා පමණක් අංක කේත විස්තරය (Reference Note) */}
                       <div className={`mt-4 p-3.5 rounded-xl border text-[11px] leading-relaxed ${isDarkMode ? 'bg-slate-800/40 border-slate-700 text-slate-400' : 'bg-gray-50 border-gray-200 text-gray-600'}`}>
                         <p className={`font-bold mb-1 ${isDarkMode ? 'text-slate-200' : 'text-gray-800'}`}>📌 ශිෂ්‍ය අංකය හඳුනාගැනීමේ සටහන (Admin Note):</p>
                         <p>• <strong>මුල් ඉලක්කම් 2 (වර්ෂ කේතය):</strong> 08=2026, 09=2027, 10=2028, 11=2029</p>
                         <p>• <strong>3 වන ඉලක්කම (පන්තිය):</strong> 1=Theory, 2=Revision, 3=Paper, 4=Theory+Paper, 5=Rev+Paper, 6=Theory+Rev, 7=සියල්ලම</p>
                         <p>• <strong>4-5 ඉලක්කම් (මධ්‍යස්ථානය):</strong> 01=මතුගම, 02=කළුතර, 03=ඕමත්ත, 04=Online, 09=වෙනත්</p>
+                        {customCenterCodes.length > 0 && (
+                          <p>• <strong>අලුත් මධ්‍යස්ථාන කේත:</strong> {customCenterCodes.map(c => `${c.code}=${c.center}${c.institutes.length > 0 ? ` (${c.institutes.join(', ')})` : ''}`).join(', ')}</p>
+                        )}
                         <p>• <strong>අවසන් ඉලක්කම් 4:</strong> හැඳුනුම්පත් (NIC) අංකයේ අවසන් ඉලක්කම් 4</p>
                       </div>
                     </form>
@@ -626,10 +712,9 @@ export default function AdminStudentsPage() {
                         <div>
                           <label className={`block text-xs font-bold mb-1 ${isDarkMode ? 'text-slate-300' : 'text-gray-700'}`}>A/L වර්ෂය</label>
                           <select value={bulkSettings.alYear} onChange={(e) => setBulkSettings({...bulkSettings, alYear: e.target.value})} className={`w-full px-3 py-3 rounded-xl border outline-none transition ${inputBg}`}>
-                            <option value="2026">2026</option>
-                            <option value="2027">2027</option>
-                            <option value="2028">2028</option>
-                            <option value="2029">2029</option>
+                            {uniqueYears.map((y) => (
+                              <option key={y} value={y}>{y}</option>
+                            ))}
                           </select>
                         </div>
                         <div>
@@ -681,7 +766,6 @@ export default function AdminStudentsPage() {
                     </button>
                   </h2>
                   
-                  {/* --- Search & Filters --- */}
                   <div className={`mb-4 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 p-4 rounded-2xl border ${isDarkMode ? 'bg-slate-800/40 border-slate-700' : 'bg-blue-50/50 border-blue-100'}`}>
                     
                     <div className="sm:col-span-2 md:col-span-4 relative">
@@ -721,7 +805,6 @@ export default function AdminStudentsPage() {
                   </div>
                 </div>
                 
-                {/* දකුණු පැත්තේ Scroll වන Student List කොටස */}
                 <div className="flex-1 overflow-y-auto pr-2 space-y-3 custom-scrollbar">
                   {isFetchingStudents ? (
                     <div className={`text-center py-20 ${textMuted}`}>සිසුන්ගේ දත්ත ලබාගනිමින් පවතී...</div>
@@ -802,10 +885,9 @@ export default function AdminStudentsPage() {
                     <div>
                       <label className={`block text-xs font-bold mb-1 ${isDarkMode ? 'text-slate-300' : 'text-gray-700'}`}>A/L වර්ෂය</label>
                       <select value={editStudentData.alYear} onChange={(e) => setEditStudentData({...editStudentData, alYear: e.target.value})} className={`w-full px-3 py-3 rounded-xl border outline-none transition ${inputBg}`}>
-                        <option value="2026">2026</option>
-                        <option value="2027">2027</option>
-                        <option value="2028">2028</option>
-                        <option value="2029">2029</option>
+                        {uniqueYears.map((y) => (
+                          <option key={y} value={y}>{y}</option>
+                        ))}
                       </select>
                     </div>
                     <div>

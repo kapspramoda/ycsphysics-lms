@@ -7,14 +7,17 @@ export default function AdminDashboard() {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [isAuthorized, setIsAuthorized] = useState(false);
   const [isDarkMode, setIsDarkMode] = useState(false);
-  const [adminRole, setAdminRole] = useState('Admin'); // 🔴 අලුත්: Role State
+  const [adminRole, setAdminRole] = useState('Admin');
 
   // Notifications State
   const [notiMessage, setNotiMessage] = useState('');
   const [notiGroup, setNotiGroup] = useState('All');
   const [notiLoading, setNotiLoading] = useState(false);
   const [notiFeedback, setNotiFeedback] = useState({ type: '', text: '' });
-  const [notifications, setNotifications] = useState([]); // 🔴 අලුත්: පණිවිඩ ලැයිස්තුව
+  const [notifications, setNotifications] = useState([]);
+
+  // Dynamic A/L Years State (Classes API හරහා යාවත්කාලීන වේ)
+  const [availableYears, setAvailableYears] = useState(['2026', '2027', '2028', '2029']);
 
   // Password Requests State
   const [pwRequests, setPwRequests] = useState([]);
@@ -24,7 +27,7 @@ export default function AdminDashboard() {
     if (savedTheme === 'dark') setIsDarkMode(true);
 
     const adminToken = localStorage.getItem('isAdminLoggedIn');
-    const role = localStorage.getItem('adminRole') || 'Admin'; // 🔴 Role එක ලබාගැනීම
+    const role = localStorage.getItem('adminRole') || 'Admin';
 
     if (!adminToken) {
       router.push('/admin/login');
@@ -32,8 +35,9 @@ export default function AdminDashboard() {
       setAdminRole(role);
       setIsAuthorized(true);
       if (role === 'Admin') {
-        fetchPwRequests(); // Admin ට පමණක් මුරපද ඉල්ලීම් ලබාගැනීම
-        fetchNotifications(); // 🔴 අලුත්: පණිවිඩ ලැයිස්තුව ලබාගැනීම
+        fetchPwRequests();
+        fetchNotifications();
+        fetchClassYears();
       }
     }
   }, [router]);
@@ -42,6 +46,22 @@ export default function AdminDashboard() {
     const newTheme = !isDarkMode;
     setIsDarkMode(newTheme);
     localStorage.setItem('theme', newTheme ? 'dark' : 'light');
+  };
+
+  // Classes API එකෙන් A/L වර්ෂ ලබාගැනීම (API එක තවම නැත්නම් default වර්ෂ පවතී)
+  const fetchClassYears = async () => {
+    try {
+      const res = await fetch('/api/classes', { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (Array.isArray(data.classes) && data.classes.length > 0) {
+        const years = [...new Set([
+          '2026', '2027', '2028', '2029',
+          ...data.classes.map(c => c.alYear).filter(Boolean)
+        ])].sort();
+        setAvailableYears(years);
+      }
+    } catch (e) { console.error(e); }
   };
 
   // Fetch Password Requests
@@ -53,7 +73,7 @@ export default function AdminDashboard() {
     } catch (e) { console.error(e); }
   };
 
-  // 🔴 අලුත්: පළ කළ පණිවිඩ ලබාගැනීම
+  // පළ කළ පණිවිඩ ලබාගැනීම
   const fetchNotifications = async () => {
     try {
       const res = await fetch('/api/notifications?year=All', { cache: 'no-store' });
@@ -66,7 +86,7 @@ export default function AdminDashboard() {
     } catch (e) { console.error(e); }
   };
 
-  // 🔴 අලුත්: පණිවිඩයක් මකා දැමීම
+  // පණිවිඩයක් මකා දැමීම
   const handleDeleteNotification = async (id) => {
     if (!window.confirm("මෙම පණිවිඩය ස්ථිරවම ඉවත් කිරීමට අවශ්‍යද?")) return;
     try {
@@ -126,7 +146,7 @@ export default function AdminDashboard() {
       if (res.ok) {
         setNotiFeedback({ type: 'success', text: data.message });
         setNotiMessage('');
-        fetchNotifications(); // 🔴 අලුත්: පණිවිඩය යැවූ පසු ලැයිස්තුව යාවත්කාලීන කිරීම
+        fetchNotifications();
       } else {
         setNotiFeedback({ type: 'error', text: data.message });
       }
@@ -157,12 +177,15 @@ export default function AdminDashboard() {
           <button onClick={() => setIsSidebarOpen(false)} className="md:hidden text-gray-400 hover:text-white">✖</button>
         </div>
         
-        {/* 🔴 Sidebar Navigation with Roles */}
+        {/* Sidebar Navigation with Roles */}
         <nav className="flex-1 p-4 space-y-2 overflow-y-auto custom-scrollbar">
           <a href="#" onClick={(e) => { e.preventDefault(); router.push('/admin'); }} className="flex items-center space-x-3 bg-purple-600 px-4 py-3 rounded-xl text-white font-bold shadow-md"><span>🏠</span><span>මුල් තිරය</span></a>
           
           {adminRole === 'Admin' && (
-            <a href="#" onClick={(e) => { e.preventDefault(); router.push('/admin/students'); }} className="flex items-center space-x-3 hover:bg-slate-800 px-4 py-3 rounded-xl transition text-gray-300 hover:text-white"><span>👥</span><span>සිසුන් කළමනාකරණය</span></a>
+            <>
+              <a href="#" onClick={(e) => { e.preventDefault(); router.push('/admin/students'); }} className="flex items-center space-x-3 hover:bg-slate-800 px-4 py-3 rounded-xl transition text-gray-300 hover:text-white"><span>👥</span><span>සිසුන් කළමනාකරණය</span></a>
+              <a href="#" onClick={(e) => { e.preventDefault(); router.push('/admin/classes'); }} className="flex items-center space-x-3 hover:bg-slate-800 px-4 py-3 rounded-xl transition text-gray-300 hover:text-white"><span>📅</span><span>පන්ති කළමනාකරණය</span></a>
+            </>
           )}
           
           <a href="#" onClick={(e) => { e.preventDefault(); router.push('/admin/attendance'); }} className="flex items-center space-x-3 hover:bg-slate-800 px-4 py-3 rounded-xl transition text-gray-300 hover:text-white"><span>✅</span><span>පැමිණීම (Attendance)</span></a>
@@ -210,7 +233,7 @@ export default function AdminDashboard() {
 
         <div className="p-6 md:p-10 max-w-7xl mx-auto w-full">
           
-          {/* 🔴 Password Requests Panel (Admin ට පමණයි) */}
+          {/* Password Requests Panel (Admin ට පමණයි) */}
           {adminRole === 'Admin' && pwRequests.length > 0 && (
             <div className={`${bgCard} p-6 md:p-8 rounded-3xl border mb-8 border-l-8 border-l-red-500 animate-pulse`}>
               <h2 className="text-xl md:text-2xl font-bold flex items-center gap-2 mb-4 text-red-600">
@@ -237,7 +260,7 @@ export default function AdminDashboard() {
             </div>
           )}
 
-          {/* 🔴 Notification Form (Admin ට පමණයි) */}
+          {/* Notification Form (Admin ට පමණයි) */}
           {adminRole === 'Admin' && (
             <div className={`${bgCard} p-6 md:p-8 rounded-3xl border mb-8 border-l-8 border-l-amber-500`}>
               <div className="flex items-center gap-3 mb-4">
@@ -254,9 +277,9 @@ export default function AdminDashboard() {
                   <div className="md:col-span-1">
                     <select value={notiGroup} onChange={(e) => setNotiGroup(e.target.value)} className={`w-full px-4 py-3 rounded-xl border outline-none transition ${inputBg}`}>
                       <option value="All">සියලුම සිසුන්ට</option>
-                      <option value="2026">2026 සිසුන්ට</option>
-                      <option value="2027">2027 සිසුන්ට</option>
-                      <option value="2028">2028 සිසුන්ට</option>
+                      {availableYears.map((yr) => (
+                        <option key={yr} value={yr}>{yr} සිසුන්ට</option>
+                      ))}
                     </select>
                   </div>
                 </div>
@@ -265,7 +288,7 @@ export default function AdminDashboard() {
                 </button>
               </form>
 
-              {/* 🔴 අලුත්: පළ කළ පණිවිඩ ලැයිස්තුව සහ ඉවත් කිරීමේ බොත්තම */}
+              {/* පළ කළ පණිවිඩ ලැයිස්තුව සහ ඉවත් කිරීමේ බොත්තම */}
               {notifications.length > 0 && (
                 <div className={`mt-6 pt-6 border-t ${isDarkMode ? 'border-slate-800' : 'border-gray-200'}`}>
                   <h3 className={`text-sm font-bold mb-3 ${textMuted}`}>දැනට පළ කර ඇති පණිවිඩ ({notifications.length})</h3>
@@ -301,13 +324,24 @@ export default function AdminDashboard() {
             
             {/* Admin ට පමණක් කළ හැකි දේවල් */}
             {adminRole === 'Admin' && (
-              <div className={`${bgCard} p-8 rounded-3xl border border-t-8 border-t-blue-500 hover:shadow-lg transition transform hover:-translate-y-1`}>
-                <div className="flex justify-between items-start mb-6">
-                  <div><h2 className="text-2xl font-bold mb-2">සිසුන්</h2><p className={`text-sm ${textMuted}`}>සිසුන් ලියාපදිංචිය සහ පාලනය.</p></div>
-                  <div className="text-5xl">👥</div>
+              <>
+                <div className={`${bgCard} p-8 rounded-3xl border border-t-8 border-t-blue-500 hover:shadow-lg transition transform hover:-translate-y-1`}>
+                  <div className="flex justify-between items-start mb-6">
+                    <div><h2 className="text-2xl font-bold mb-2">සිසුන්</h2><p className={`text-sm ${textMuted}`}>සිසුන් ලියාපදිංචිය සහ පාලනය.</p></div>
+                    <div className="text-5xl">👥</div>
+                  </div>
+                  <button onClick={() => router.push('/admin/students')} className={`w-full font-bold py-3 rounded-xl transition ${isDarkMode ? 'bg-blue-900/50 text-blue-400 hover:bg-blue-900' : 'bg-blue-50 text-blue-700 hover:bg-blue-100'}`}>කළමනාකරණය</button>
                 </div>
-                <button onClick={() => router.push('/admin/students')} className={`w-full font-bold py-3 rounded-xl transition ${isDarkMode ? 'bg-blue-900/50 text-blue-400 hover:bg-blue-900' : 'bg-blue-50 text-blue-700 hover:bg-blue-100'}`}>කළමනාකරණය</button>
-              </div>
+
+                {/* අලුත්: පන්ති කළමනාකරණය Card එක */}
+                <div className={`${bgCard} p-8 rounded-3xl border border-t-8 border-t-indigo-500 hover:shadow-lg transition transform hover:-translate-y-1`}>
+                  <div className="flex justify-between items-start mb-6">
+                    <div><h2 className="text-2xl font-bold mb-2">පන්ති</h2><p className={`text-sm ${textMuted}`}>අලුත් පන්ති සහ කාලසටහන්.</p></div>
+                    <div className="text-5xl">📅</div>
+                  </div>
+                  <button onClick={() => router.push('/admin/classes')} className={`w-full font-bold py-3 rounded-xl transition ${isDarkMode ? 'bg-indigo-900/50 text-indigo-400 hover:bg-indigo-900' : 'bg-indigo-50 text-indigo-700 hover:bg-indigo-100'}`}>කළමනාකරණය</button>
+                </div>
+              </>
             )}
 
             <div className={`${bgCard} p-8 rounded-3xl border border-t-8 border-t-teal-500 hover:shadow-lg transition transform hover:-translate-y-1`}>
