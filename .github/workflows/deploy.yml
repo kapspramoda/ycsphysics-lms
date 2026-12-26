@@ -3,7 +3,8 @@ name: Deploy ycsphysics Site
 on:
   push:
     branches:
-      - main  
+      - main
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
@@ -16,8 +17,14 @@ jobs:
           username: ${{ secrets.USERNAME }}
           password: ${{ secrets.PASSWORD }}
           script: |
+            set -e
+            export PATH=$PATH:/usr/local/bin
+            if [ -d "$HOME/.nvm/versions/node" ]; then
+              export PATH=$HOME/.nvm/versions/node/$(ls $HOME/.nvm/versions/node | tail -n 1)/bin:$PATH
+            fi
             cd ycsphysics-lms
-            git pull origin main
+            git fetch --all
+            git reset --hard origin/main
             npm install
             npm run build
             pm2 restart ycsphysics

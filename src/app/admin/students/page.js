@@ -7,6 +7,43 @@ import * as XLSX from 'xlsx';
 
 ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Title, Tooltip, Legend, Filler);
 
+// 🔴 ශිෂ්‍ය අංකය (ඉලක්කම් පමණක්) Auto-Generate කරන ෆන්ක්ෂන් එක
+const generateStudentNumericId = (alYear, center, isTheory, isRevision, isPaper, nic) => {
+  // වර්ෂයේ අවසන් ඉලක්කම් 2 එකතු කිරීම (2026 -> 08, 2027 -> 09, 2028 -> 10, 2029 -> 11)
+  const lastTwo = String(alYear || '27').slice(-2);
+  const yearSum = Number(lastTwo[0] || 0) + Number(lastTwo[1] || 0);
+  const yearCode = String(yearSum).padStart(2, '0');
+
+  // පන්ති වර්ගය
+  let classCode = '0';
+  if (isTheory && isRevision && isPaper) classCode = '7';
+  else if (isTheory && isRevision) classCode = '6';
+  else if (isRevision && isPaper) classCode = '5';
+  else if (isTheory && isPaper) classCode = '4';
+  else if (isPaper) classCode = '3';
+  else if (isRevision) classCode = '2';
+  else if (isTheory) classCode = '1';
+
+  // මධ්‍යස්ථානය (මතුගම, කළුතර, ඕමත්ත, Online)
+  const c = (center || '').toLowerCase().trim();
+  let centerCode = '09';
+  if (c.includes('මතුගම') || c.includes('matugama') || c.includes('mathugama')) {
+    centerCode = '01';
+  } else if (c.includes('කළුතර') || c.includes('kalutara')) {
+    centerCode = '02';
+  } else if (c.includes('ඕමත්ත') || c.includes('omaththa') || c.includes('omatta')) {
+    centerCode = '03';
+  } else if (c.includes('online') || c.includes('ඔන්ලයින්')) {
+    centerCode = '04';
+  }
+
+  // හැඳුනුම්පත් (NIC) අංකයේ අවසන් ඉලක්කම් 4
+  const digitsOnly = String(nic || '').replace(/\D/g, '');
+  const last4 = digitsOnly.length > 0 ? digitsOnly.slice(-4).padStart(4, '0') : '0000';
+
+  return `${yearCode}${classCode}${centerCode}${last4}`;
+};
+
 export default function AdminStudentsPage() {
   const router = useRouter();
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
@@ -16,7 +53,7 @@ export default function AdminStudentsPage() {
   const [addMode, setAddMode] = useState('single');
 
   const [formData, setFormData] = useState({
-    name: '', email: '', password: '', alYear: '2027', center: '',
+    name: '', nic: '', email: '', password: '', alYear: '2027', center: '',
     isTheory: false, isRevision: false, isPaper: false
   });
 
@@ -44,6 +81,16 @@ export default function AdminStudentsPage() {
 
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [editStudentData, setEditStudentData] = useState(null);
+
+  // දැනට පුරවන දත්ත අනුව Auto-Generate වන අංකය
+  const generatedStudentId = generateStudentNumericId(
+    formData.alYear,
+    formData.center,
+    formData.isTheory,
+    formData.isRevision,
+    formData.isPaper,
+    formData.nic
+  );
 
   useEffect(() => {
     const savedTheme = localStorage.getItem('theme');
@@ -83,13 +130,20 @@ export default function AdminStudentsPage() {
     }
   };
 
-  const uniqueCenters = [...new Set(students.map(s => s.center).filter(Boolean))];
+  // ප්‍රධාන මධ්‍යස්ථාන 4 + Database එකේ ඇති අනෙක් මධ්‍යස්ථාන
+  const defaultCenters = ['මතුගම', 'කළුතර', 'ඕමත්ත', 'Online'];
+  const uniqueCenters = [...new Set([...defaultCenters, ...students.map(s => s.center).filter(Boolean)])];
   const uniqueYears = [...new Set(students.map(s => s.alYear).filter(Boolean))].sort();
 
   useEffect(() => {
     let result = students;
     if (searchTerm) {
-      result = result.filter(s => s.name.toLowerCase().includes(searchTerm.toLowerCase()));
+      const term = searchTerm.toLowerCase();
+      result = result.filter(s => 
+        s.name.toLowerCase().includes(term) || 
+        (s.studentId && String(s.studentId).includes(term)) ||
+        (s.nic && String(s.nic).toLowerCase().includes(term))
+      );
     }
     if (filterYear !== 'All') {
       result = result.filter(s => s.alYear === filterYear);
@@ -108,6 +162,8 @@ export default function AdminStudentsPage() {
       alert("දත්ත නොමැත!"); return;
     }
     const dataToExport = filteredStudents.map(s => ({
+      "ශිෂ්‍ය අංකය (Student ID)": s.studentId || '',
+      "හැඳුනුම්පත් අංකය (NIC)": s.nic || '',
       "නම (Name)": s.name,
       "අංකය (Phone)": s.email,
       "වර්ෂය (Year)": s.alYear,
@@ -139,7 +195,9 @@ export default function AdminStudentsPage() {
 
     try {
       const payload = {
-        name: formData.name, 
+        name: formData.name,
+        nic: formData.nic,
+        studentId: generatedStudentId,
         email: formData.email, 
         password: formData.password,
         alYear: formData.alYear, 
@@ -155,9 +213,9 @@ export default function AdminStudentsPage() {
 
       const data = await res.json();
       if (res.ok) {
-        setMsg({ type: 'success', text: 'සිසුවා සාර්ථකව පද්ධතියට එක් කළා! ✅' });
+        setMsg({ type: 'success', text: `සිසුවා සාර්ථකව එක් කළා! (ID: ${generatedStudentId}) ✅` });
         setFormData({ 
-          name: '', email: '', password: '', 
+          name: '', nic: '', email: '', password: '', 
           alYear: formData.alYear, center: formData.center, 
           isTheory: false, isRevision: false, isPaper: false 
         });
@@ -167,7 +225,7 @@ export default function AdminStudentsPage() {
       setMsg({ type: 'error', text: error.message });
     } finally {
       setLoading(false);
-      setTimeout(() => setMsg({ type: '', text: '' }), 3000);
+      setTimeout(() => setMsg({ type: '', text: '' }), 4000);
     }
   };
 
@@ -209,6 +267,7 @@ export default function AdminStudentsPage() {
 
           const name = String(row[0]).trim();
           const phone = String(row[1]).trim();
+          const nic = row[2] ? String(row[2]).trim() : '';
 
           if (name.toLowerCase() === 'name' || phone.toLowerCase().includes('phone') || phone.toLowerCase().includes('number')) {
             continue;
@@ -216,11 +275,17 @@ export default function AdminStudentsPage() {
 
           if (!name || !phone) continue;
 
+          const bulkStudentId = nic
+            ? generateStudentNumericId(bulkSettings.alYear, bulkSettings.center, bulkSettings.isTheory, bulkSettings.isRevision, bulkSettings.isPaper, nic)
+            : '';
+
           try {
             const res = await fetch('/api/users', {
               method: 'POST', headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ 
-                name, 
+                name,
+                nic,
+                studentId: bulkStudentId,
                 email: phone, 
                 password: bulkSettings.password, 
                 alYear: bulkSettings.alYear, 
@@ -251,6 +316,7 @@ export default function AdminStudentsPage() {
     setEditStudentData({
       id: student._id,
       name: student.name,
+      nic: student.nic || '',
       email: student.email,
       password: '',
       alYear: student.alYear || '2027',
@@ -277,10 +343,21 @@ export default function AdminStudentsPage() {
       return;
     }
 
+    const updatedStudentId = generateStudentNumericId(
+      editStudentData.alYear,
+      editStudentData.center,
+      editStudentData.isTheory,
+      editStudentData.isRevision,
+      editStudentData.isPaper,
+      editStudentData.nic
+    );
+
     try {
       const payload = {
         id: editStudentData.id,
         name: editStudentData.name,
+        nic: editStudentData.nic,
+        studentId: updatedStudentId,
         email: editStudentData.email,
         alYear: editStudentData.alYear,
         center: editStudentData.center,
@@ -369,9 +446,28 @@ export default function AdminStudentsPage() {
 
   return (
     <div className={`font-sans flex h-screen overflow-hidden transition-colors duration-300 ${bgMain}`}>
+      {/* පැහැදිලිව පෙනෙන සහ මවුස් එකෙන් ඇදිය හැකි Scrollbar Style */}
+      <style jsx global>{`
+        .custom-scrollbar::-webkit-scrollbar {
+          width: 8px;
+          height: 8px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-track {
+          background: ${isDarkMode ? '#0f172a' : '#f1f5f9'};
+          border-radius: 9999px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+          background: ${isDarkMode ? '#334155' : '#cbd5e1'};
+          border-radius: 9999px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+          background: ${isDarkMode ? '#475569' : '#94a3b8'};
+        }
+      `}</style>
+
       <div className={`fixed inset-0 bg-black/60 z-40 md:hidden transition-opacity ${isSidebarOpen ? 'opacity-100' : 'opacity-0 pointer-events-none'}`} onClick={() => setIsSidebarOpen(false)}></div>
 
-      <aside className={`w-64 bg-slate-950 text-white flex flex-col fixed inset-y-0 left-0 z-50 transform ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full'} md:translate-x-0 md:static transition-transform duration-300 shadow-xl border-r border-slate-800`}>
+      <aside className={`w-64 bg-slate-950 text-white flex flex-col fixed inset-y-0 left-0 z-50 transform ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full'} md:translate-x-0 md:static transition-transform duration-300 shadow-xl border-r border-slate-800 shrink-0`}>
         <div className="p-6 border-b border-slate-800 font-bold text-xl flex items-center justify-between">
           <span>⚙️ Admin Panel</span>
           <button onClick={() => setIsSidebarOpen(false)} className="md:hidden text-gray-400 hover:text-white">✖</button>
@@ -387,8 +483,9 @@ export default function AdminStudentsPage() {
         </nav>
       </aside>
 
-      <main className="flex-1 flex flex-col h-screen overflow-y-auto relative scroll-smooth">
-        <header className={`${headerBg} p-4 flex justify-between items-center sticky top-0 z-30 transition-colors duration-300`}>
+      {/* ඕනෑම තිරයකට ගැළපෙන සහ දෙපැත්ත වෙන වෙනම Scroll වන Main Area */}
+      <main className="flex-1 flex flex-col h-screen overflow-y-auto lg:overflow-hidden relative scroll-smooth">
+        <header className={`${headerBg} p-4 flex justify-between items-center sticky top-0 z-30 shrink-0 transition-colors duration-300`}>
           <div className="flex items-center">
             <button onClick={() => setIsSidebarOpen(true)} className={`md:hidden p-2 mr-4 rounded-lg transition ${isDarkMode ? 'text-white hover:bg-slate-800' : 'text-slate-800 hover:bg-gray-100'}`}><span className="text-2xl font-bold">☰</span></button>
             <h1 className="text-xl font-bold">👥 සිසුන් කළමනාකරණය</h1>
@@ -398,199 +495,233 @@ export default function AdminStudentsPage() {
           </button>
         </header>
 
-        <div className="p-6 md:p-10 max-w-7xl mx-auto w-full">
+        <div className="p-4 sm:p-6 lg:p-8 max-w-[1600px] mx-auto w-full flex-1 lg:overflow-hidden">
 
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 lg:h-full">
             
-            {/* වම් පැත්ත: Add Student Form (Single / Bulk) */}
-            <div className="lg:col-span-1">
-              <div className={`${bgCard} p-8 rounded-3xl border-t-8 border-t-blue-500 h-fit sticky top-24`}>
+            {/* වම් පැත්ත: Add Student Form (වෙනම Scrollbar එකක් සහිතයි) */}
+            <div className="lg:col-span-5 xl:col-span-4 lg:h-full lg:overflow-hidden flex flex-col">
+              <div className={`${bgCard} p-5 sm:p-6 rounded-3xl border-t-8 border-t-blue-500 flex flex-col lg:h-full overflow-hidden`}>
                 
-                <div className="flex justify-between items-center mb-6">
-                  <h2 className="text-xl font-bold">➕ සිසුන් එකතු කිරීම</h2>
+                <div className="shrink-0">
+                  <div className="flex justify-between items-center mb-4">
+                    <h2 className="text-xl font-bold">➕ සිසුන් එකතු කිරීම</h2>
+                  </div>
+
+                  <div className={`flex rounded-xl p-1 mb-4 ${isDarkMode ? 'bg-slate-800' : 'bg-gray-100'}`}>
+                    <button onClick={() => setAddMode('single')} className={`flex-1 py-2 rounded-lg text-sm font-bold transition ${addMode === 'single' ? 'bg-white text-blue-600 shadow-sm' : (isDarkMode ? 'text-slate-400 hover:text-white' : 'text-gray-500 hover:text-gray-800')}`}>
+                      Single Add
+                    </button>
+                    <button onClick={() => setAddMode('bulk')} className={`flex-1 py-2 rounded-lg text-sm font-bold transition ${addMode === 'bulk' ? 'bg-white text-blue-600 shadow-sm' : (isDarkMode ? 'text-slate-400 hover:text-white' : 'text-gray-500 hover:text-gray-800')}`}>
+                      Excel Bulk Upload
+                    </button>
+                  </div>
+
+                  {msg.text && <div className={`p-3 mb-4 rounded-lg text-sm font-bold text-center ${msg.type === 'error' ? 'bg-red-100 text-red-700' : 'bg-green-100 text-green-700'}`}>{msg.text}</div>}
                 </div>
 
-                <div className={`flex rounded-xl p-1 mb-6 ${isDarkMode ? 'bg-slate-800' : 'bg-gray-100'}`}>
-                  <button onClick={() => setAddMode('single')} className={`flex-1 py-2 rounded-lg text-sm font-bold transition ${addMode === 'single' ? 'bg-white text-blue-600 shadow-sm' : (isDarkMode ? 'text-slate-400 hover:text-white' : 'text-gray-500 hover:text-gray-800')}`}>
-                    Single Add
-                  </button>
-                  <button onClick={() => setAddMode('bulk')} className={`flex-1 py-2 rounded-lg text-sm font-bold transition ${addMode === 'bulk' ? 'bg-white text-blue-600 shadow-sm' : (isDarkMode ? 'text-slate-400 hover:text-white' : 'text-gray-500 hover:text-gray-800')}`}>
-                    Excel Bulk Upload
-                  </button>
+                {/* වම් පැත්තේ Scroll වන කොටස */}
+                <div className="flex-1 overflow-y-auto pr-2 custom-scrollbar">
+                  {/* --- Single Add Form --- */}
+                  {addMode === 'single' && (
+                    <form onSubmit={handleSingleSubmit} className="space-y-4 animate-fade-in pb-2">
+                      <div>
+                        <label className={`block text-xs font-bold mb-1 ${isDarkMode ? 'text-slate-300' : 'text-gray-700'}`}>සිසුවාගේ නම</label>
+                        <input type="text" required value={formData.name} onChange={(e) => setFormData({...formData, name: e.target.value})} className={`w-full px-4 py-3 rounded-xl border outline-none transition ${inputBg}`}/>
+                      </div>
+
+                      <div>
+                        <label className={`block text-xs font-bold mb-1 ${isDarkMode ? 'text-slate-300' : 'text-gray-700'}`}>හැඳුනුම්පත් අංකය (ID / NIC Number)</label>
+                        <input type="text" required value={formData.nic} onChange={(e) => setFormData({...formData, nic: e.target.value})} className={`w-full px-4 py-3 rounded-xl border outline-none transition ${inputBg}`} placeholder="උදා: 200712345678" />
+                      </div>
+
+                      <div>
+                        <label className={`block text-xs font-bold mb-1 ${isDarkMode ? 'text-slate-300' : 'text-gray-700'}`}>WhatsApp අංකය</label>
+                        <input type="text" required value={formData.email} onChange={(e) => setFormData({...formData, email: e.target.value})} className={`w-full px-4 py-3 rounded-xl border outline-none transition ${inputBg}`} placeholder="0712345678" />
+                      </div>
+                      <div>
+                        <label className={`block text-xs font-bold mb-1 ${isDarkMode ? 'text-slate-300' : 'text-gray-700'}`}>මුරපදය (Password)</label>
+                        <input type="text" required value={formData.password} onChange={(e) => setFormData({...formData, password: e.target.value})} className={`w-full px-4 py-3 rounded-xl border outline-none transition ${inputBg}`}/>
+                      </div>
+                      
+                      <div className="grid grid-cols-2 gap-4">
+                        <div>
+                          <label className={`block text-xs font-bold mb-1 ${isDarkMode ? 'text-slate-300' : 'text-gray-700'}`}>A/L වර්ෂය</label>
+                          <select value={formData.alYear} onChange={(e) => setFormData({...formData, alYear: e.target.value})} className={`w-full px-3 py-3 rounded-xl border outline-none transition ${inputBg}`}>
+                            <option value="2026">2026</option>
+                            <option value="2027">2027</option>
+                            <option value="2028">2028</option>
+                            <option value="2029">2029</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className={`block text-xs font-bold mb-1 ${isDarkMode ? 'text-slate-300' : 'text-gray-700'}`}>මධ්‍යස්ථානය</label>
+                          <input list="center-options" type="text" required value={formData.center} onChange={(e) => setFormData({...formData, center: e.target.value})} className={`w-full px-3 py-3 rounded-xl border outline-none transition ${inputBg}`} placeholder="මතුගම / කළුතර / ඕමත්ත"/>
+                          <datalist id="center-options">
+                            {uniqueCenters.map((c, i) => <option key={i} value={c} />)}
+                          </datalist>
+                        </div>
+                      </div>
+
+                      <div className={`p-4 rounded-xl border ${isDarkMode ? 'bg-slate-800/50 border-slate-700' : 'bg-blue-50/50 border-blue-100'}`}>
+                        <label className={`block text-xs font-bold mb-3 ${isDarkMode ? 'text-blue-400' : 'text-blue-800'}`}>පන්ති වර්ගය (අවශ්‍ය ඒවා තෝරන්න):</label>
+                        <div className="flex flex-col gap-3">
+                          <label className="flex items-center gap-3 cursor-pointer">
+                            <input type="checkbox" checked={formData.isTheory} onChange={(e) => setFormData({...formData, isTheory: e.target.checked})} className="w-5 h-5 accent-blue-600 rounded" />
+                            <span className={`text-sm font-bold ${isDarkMode ? 'text-slate-200' : 'text-gray-700'}`}>Theory</span>
+                          </label>
+                          <label className="flex items-center gap-3 cursor-pointer">
+                            <input type="checkbox" checked={formData.isRevision} onChange={(e) => setFormData({...formData, isRevision: e.target.checked})} className="w-5 h-5 accent-blue-600 rounded" />
+                            <span className={`text-sm font-bold ${isDarkMode ? 'text-slate-200' : 'text-gray-700'}`}>Revision</span>
+                          </label>
+                          <label className="flex items-center gap-3 cursor-pointer">
+                            <input type="checkbox" checked={formData.isPaper} onChange={(e) => setFormData({...formData, isPaper: e.target.checked})} className="w-5 h-5 accent-blue-600 rounded" />
+                            <span className={`text-sm font-bold ${isDarkMode ? 'text-slate-200' : 'text-gray-700'}`}>Paper Class</span>
+                          </label>
+                        </div>
+                      </div>
+
+                      {/* Auto-Generated ශිෂ්‍ය අංකය පෙන්වන කොටුව */}
+                      <div className={`p-3.5 rounded-xl border flex items-center justify-between ${isDarkMode ? 'bg-slate-800/80 border-blue-800/60' : 'bg-blue-50 border-blue-200'}`}>
+                        <span className={`text-xs font-bold ${isDarkMode ? 'text-slate-300' : 'text-slate-700'}`}>Auto-Generated ශිෂ්‍ය අංකය:</span>
+                        <span className={`text-lg font-black tracking-widest ${isDarkMode ? 'text-blue-400' : 'text-blue-700'}`}>
+                          {generatedStudentId}
+                        </span>
+                      </div>
+
+                      <button type="submit" disabled={loading} className={`w-full text-white font-bold rounded-xl px-4 py-4 shadow-md transition mt-2 ${loading ? 'bg-blue-400' : 'bg-blue-600 hover:bg-blue-700'}`}>
+                        {loading ? 'රැඳී සිටින්න...' : 'සිසුවා ලියාපදිංචි කරන්න'}
+                      </button>
+
+                      {/* Admin සඳහා පමණක් අංක කේත විස්තරය (Reference Note) */}
+                      <div className={`mt-4 p-3.5 rounded-xl border text-[11px] leading-relaxed ${isDarkMode ? 'bg-slate-800/40 border-slate-700 text-slate-400' : 'bg-gray-50 border-gray-200 text-gray-600'}`}>
+                        <p className={`font-bold mb-1 ${isDarkMode ? 'text-slate-200' : 'text-gray-800'}`}>📌 ශිෂ්‍ය අංකය හඳුනාගැනීමේ සටහන (Admin Note):</p>
+                        <p>• <strong>මුල් ඉලක්කම් 2 (වර්ෂ කේතය):</strong> 08=2026, 09=2027, 10=2028, 11=2029</p>
+                        <p>• <strong>3 වන ඉලක්කම (පන්තිය):</strong> 1=Theory, 2=Revision, 3=Paper, 4=Theory+Paper, 5=Rev+Paper, 6=Theory+Rev, 7=සියල්ලම</p>
+                        <p>• <strong>4-5 ඉලක්කම් (මධ්‍යස්ථානය):</strong> 01=මතුගම, 02=කළුතර, 03=ඕමත්ත, 04=Online, 09=වෙනත්</p>
+                        <p>• <strong>අවසන් ඉලක්කම් 4:</strong> හැඳුනුම්පත් (NIC) අංකයේ අවසන් ඉලක්කම් 4</p>
+                      </div>
+                    </form>
+                  )}
+
+                  {/* --- Excel Bulk Add Form --- */}
+                  {addMode === 'bulk' && (
+                    <form onSubmit={handleExcelBulkSubmit} className="space-y-4 animate-fade-in pb-2">
+                      <div className={`p-3 rounded-lg border text-xs leading-relaxed mb-4 ${isDarkMode ? 'bg-blue-900/20 border-blue-800 text-blue-300' : 'bg-blue-50 border-blue-200 text-blue-800'}`}>
+                        <strong>උපදෙස්:</strong> Excel (.xlsx, .csv) ෆයිල් එකක් තෝරන්න. <br/><br/>
+                        පළමු තීරුවේ (Column A) <strong>නම</strong>, දෙවන තීරුවේ (Column B) <strong>WhatsApp අංකය</strong> සහ (අවශ්‍ය නම්) තෙවන තීරුවේ (Column C) <strong>NIC අංකය</strong> තිබිය හැක. අනිත් සියලු විස්තර පහතින් තෝරා දෙන්න.
+                      </div>
+                      
+                      <div>
+                        <label className={`block text-xs font-bold mb-1 ${isDarkMode ? 'text-slate-300' : 'text-gray-700'}`}>Excel ෆයිල් එක තෝරන්න</label>
+                        <input type="file" accept=".xlsx, .xls, .csv" onChange={(e) => setBulkFile(e.target.files[0])} className={`w-full px-4 py-3 rounded-xl border outline-none transition bg-white text-gray-900 ${isDarkMode ? 'bg-slate-800 border-slate-700 text-white' : 'border-gray-200'}`} required />
+                      </div>
+
+                      <div>
+                        <label className={`block text-xs font-bold mb-1 ${isDarkMode ? 'text-slate-300' : 'text-gray-700'}`}>පොදු මුරපදය (Password)</label>
+                        <input type="text" required value={bulkSettings.password} onChange={(e) => setBulkSettings({...bulkSettings, password: e.target.value})} className={`w-full px-4 py-3 rounded-xl border outline-none transition ${inputBg}`} placeholder="සියලු සිසුන් සඳහා එකම මුරපදය"/>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-4">
+                        <div>
+                          <label className={`block text-xs font-bold mb-1 ${isDarkMode ? 'text-slate-300' : 'text-gray-700'}`}>A/L වර්ෂය</label>
+                          <select value={bulkSettings.alYear} onChange={(e) => setBulkSettings({...bulkSettings, alYear: e.target.value})} className={`w-full px-3 py-3 rounded-xl border outline-none transition ${inputBg}`}>
+                            <option value="2026">2026</option>
+                            <option value="2027">2027</option>
+                            <option value="2028">2028</option>
+                            <option value="2029">2029</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className={`block text-xs font-bold mb-1 ${isDarkMode ? 'text-slate-300' : 'text-gray-700'}`}>මධ්‍යස්ථානය</label>
+                          <input list="center-options" type="text" required value={bulkSettings.center} onChange={(e) => setBulkSettings({...bulkSettings, center: e.target.value})} className={`w-full px-3 py-3 rounded-xl border outline-none transition ${inputBg}`} placeholder="මතුගම / කළුතර / ඕමත්ත"/>
+                        </div>
+                      </div>
+
+                      <div className={`p-4 rounded-xl border ${isDarkMode ? 'bg-slate-800/50 border-slate-700' : 'bg-blue-50/50 border-blue-100'}`}>
+                        <label className={`block text-xs font-bold mb-3 ${isDarkMode ? 'text-blue-400' : 'text-blue-800'}`}>පන්ති වර්ගය (සියලු සිසුන් සඳහා):</label>
+                        <div className="flex flex-col gap-3">
+                          <label className="flex items-center gap-3 cursor-pointer">
+                            <input type="checkbox" checked={bulkSettings.isTheory} onChange={(e) => setBulkSettings({...bulkSettings, isTheory: e.target.checked})} className="w-5 h-5 accent-blue-600 rounded" />
+                            <span className={`text-sm font-bold ${isDarkMode ? 'text-slate-200' : 'text-gray-700'}`}>Theory</span>
+                          </label>
+                          <label className="flex items-center gap-3 cursor-pointer">
+                            <input type="checkbox" checked={bulkSettings.isRevision} onChange={(e) => setBulkSettings({...bulkSettings, isRevision: e.target.checked})} className="w-5 h-5 accent-blue-600 rounded" />
+                            <span className={`text-sm font-bold ${isDarkMode ? 'text-slate-200' : 'text-gray-700'}`}>Revision</span>
+                          </label>
+                          <label className="flex items-center gap-3 cursor-pointer">
+                            <input type="checkbox" checked={bulkSettings.isPaper} onChange={(e) => setBulkSettings({...bulkSettings, isPaper: e.target.checked})} className="w-5 h-5 accent-blue-600 rounded" />
+                            <span className={`text-sm font-bold ${isDarkMode ? 'text-slate-200' : 'text-gray-700'}`}>Paper Class</span>
+                          </label>
+                        </div>
+                      </div>
+
+                      <button type="submit" disabled={loading} className={`w-full text-white font-bold rounded-xl px-4 py-4 shadow-md transition mt-4 ${loading ? 'bg-blue-400' : 'bg-blue-600 hover:bg-blue-700'}`}>
+                        {loading ? 'රැඳී සිටින්න...' : 'Excel දත්ත ඇතුළත් කරන්න'}
+                      </button>
+                    </form>
+                  )}
                 </div>
-
-                {msg.text && <div className={`p-3 mb-4 rounded-lg text-sm font-bold text-center ${msg.type === 'error' ? 'bg-red-100 text-red-700' : 'bg-green-100 text-green-700'}`}>{msg.text}</div>}
-
-                {/* --- Single Add Form --- */}
-                {addMode === 'single' && (
-                  <form onSubmit={handleSingleSubmit} className="space-y-4 animate-fade-in">
-                    <div>
-                      <label className={`block text-xs font-bold mb-1 ${isDarkMode ? 'text-slate-300' : 'text-gray-700'}`}>සිසුවාගේ නම</label>
-                      <input type="text" required value={formData.name} onChange={(e) => setFormData({...formData, name: e.target.value})} className={`w-full px-4 py-3 rounded-xl border outline-none transition ${inputBg}`}/>
-                    </div>
-                    <div>
-                      <label className={`block text-xs font-bold mb-1 ${isDarkMode ? 'text-slate-300' : 'text-gray-700'}`}>WhatsApp අංකය</label>
-                      <input type="text" required value={formData.email} onChange={(e) => setFormData({...formData, email: e.target.value})} className={`w-full px-4 py-3 rounded-xl border outline-none transition ${inputBg}`} placeholder="0712345678" />
-                    </div>
-                    <div>
-                      <label className={`block text-xs font-bold mb-1 ${isDarkMode ? 'text-slate-300' : 'text-gray-700'}`}>මුරපදය (Password)</label>
-                      <input type="text" required value={formData.password} onChange={(e) => setFormData({...formData, password: e.target.value})} className={`w-full px-4 py-3 rounded-xl border outline-none transition ${inputBg}`}/>
-                    </div>
-                    
-                    <div className="grid grid-cols-2 gap-4">
-                      <div>
-                        <label className={`block text-xs font-bold mb-1 ${isDarkMode ? 'text-slate-300' : 'text-gray-700'}`}>A/L වර්ෂය</label>
-                        <select value={formData.alYear} onChange={(e) => setFormData({...formData, alYear: e.target.value})} className={`w-full px-3 py-3 rounded-xl border outline-none transition ${inputBg}`}>
-                          <option value="2027">2027</option>
-                          <option value="2028">2028</option>
-                        </select>
-                      </div>
-                      <div>
-                        <label className={`block text-xs font-bold mb-1 ${isDarkMode ? 'text-slate-300' : 'text-gray-700'}`}>මධ්‍යස්ථානය</label>
-                        <input list="center-options" type="text" required value={formData.center} onChange={(e) => setFormData({...formData, center: e.target.value})} className={`w-full px-3 py-3 rounded-xl border outline-none transition ${inputBg}`} placeholder="උදා: මතුගම"/>
-                        <datalist id="center-options">
-                          {uniqueCenters.map((c, i) => <option key={i} value={c} />)}
-                        </datalist>
-                      </div>
-                    </div>
-
-                    <div className={`p-4 rounded-xl border ${isDarkMode ? 'bg-slate-800/50 border-slate-700' : 'bg-blue-50/50 border-blue-100'}`}>
-                      <label className={`block text-xs font-bold mb-3 ${isDarkMode ? 'text-blue-400' : 'text-blue-800'}`}>පන්ති වර්ගය (අවශ්‍ය ඒවා තෝරන්න):</label>
-                      <div className="flex flex-col gap-3">
-                        <label className="flex items-center gap-3 cursor-pointer">
-                          <input type="checkbox" checked={formData.isTheory} onChange={(e) => setFormData({...formData, isTheory: e.target.checked})} className="w-5 h-5 accent-blue-600 rounded" />
-                          <span className={`text-sm font-bold ${isDarkMode ? 'text-slate-200' : 'text-gray-700'}`}>Theory</span>
-                        </label>
-                        <label className="flex items-center gap-3 cursor-pointer">
-                          <input type="checkbox" checked={formData.isRevision} onChange={(e) => setFormData({...formData, isRevision: e.target.checked})} className="w-5 h-5 accent-blue-600 rounded" />
-                          <span className={`text-sm font-bold ${isDarkMode ? 'text-slate-200' : 'text-gray-700'}`}>Revision</span>
-                        </label>
-                        <label className="flex items-center gap-3 cursor-pointer">
-                          <input type="checkbox" checked={formData.isPaper} onChange={(e) => setFormData({...formData, isPaper: e.target.checked})} className="w-5 h-5 accent-blue-600 rounded" />
-                          <span className={`text-sm font-bold ${isDarkMode ? 'text-slate-200' : 'text-gray-700'}`}>Paper Class</span>
-                        </label>
-                      </div>
-                    </div>
-
-                    <button type="submit" disabled={loading} className={`w-full text-white font-bold rounded-xl px-4 py-4 shadow-md transition mt-4 ${loading ? 'bg-blue-400' : 'bg-blue-600 hover:bg-blue-700'}`}>
-                      {loading ? 'රැඳී සිටින්න...' : 'සිසුවා ලියාපදිංචි කරන්න'}
-                    </button>
-                  </form>
-                )}
-
-                {/* --- Excel Bulk Add Form --- */}
-                {addMode === 'bulk' && (
-                  <form onSubmit={handleExcelBulkSubmit} className="space-y-4 animate-fade-in">
-                    <div className={`p-3 rounded-lg border text-xs leading-relaxed mb-4 ${isDarkMode ? 'bg-blue-900/20 border-blue-800 text-blue-300' : 'bg-blue-50 border-blue-200 text-blue-800'}`}>
-                      <strong>උපදෙස්:</strong> Excel (.xlsx, .csv) ෆයිල් එකක් තෝරන්න. <br/><br/>
-                      පළමු තීරුවේ (Column A) <strong>නම</strong> සහ දෙවන තීරුවේ (Column B) <strong>WhatsApp අංකය</strong> පමණක් තිබිය යුතුය. අනිත් සියලු විස්තර පහතින් තෝරා දෙන්න.
-                    </div>
-                    
-                    <div>
-                      <label className={`block text-xs font-bold mb-1 ${isDarkMode ? 'text-slate-300' : 'text-gray-700'}`}>Excel ෆයිල් එක තෝරන්න</label>
-                      <input type="file" accept=".xlsx, .xls, .csv" onChange={(e) => setBulkFile(e.target.files[0])} className={`w-full px-4 py-3 rounded-xl border outline-none transition bg-white text-gray-900 ${isDarkMode ? 'bg-slate-800 border-slate-700 text-white' : 'border-gray-200'}`} required />
-                    </div>
-
-                    <div>
-                      <label className={`block text-xs font-bold mb-1 ${isDarkMode ? 'text-slate-300' : 'text-gray-700'}`}>පොදු මුරපදය (Password)</label>
-                      <input type="text" required value={bulkSettings.password} onChange={(e) => setBulkSettings({...bulkSettings, password: e.target.value})} className={`w-full px-4 py-3 rounded-xl border outline-none transition ${inputBg}`} placeholder="සියලු සිසුන් සඳහා එකම මුරපදය"/>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-4">
-                      <div>
-                        <label className={`block text-xs font-bold mb-1 ${isDarkMode ? 'text-slate-300' : 'text-gray-700'}`}>A/L වර්ෂය</label>
-                        <select value={bulkSettings.alYear} onChange={(e) => setBulkSettings({...bulkSettings, alYear: e.target.value})} className={`w-full px-3 py-3 rounded-xl border outline-none transition ${inputBg}`}>
-                          <option value="2027">2027</option>
-                          <option value="2028">2028</option>
-                        </select>
-                      </div>
-                      <div>
-                        <label className={`block text-xs font-bold mb-1 ${isDarkMode ? 'text-slate-300' : 'text-gray-700'}`}>මධ්‍යස්ථානය</label>
-                        <input list="center-options" type="text" required value={bulkSettings.center} onChange={(e) => setBulkSettings({...bulkSettings, center: e.target.value})} className={`w-full px-3 py-3 rounded-xl border outline-none transition ${inputBg}`} placeholder="උදා: මතුගම"/>
-                      </div>
-                    </div>
-
-                    <div className={`p-4 rounded-xl border ${isDarkMode ? 'bg-slate-800/50 border-slate-700' : 'bg-blue-50/50 border-blue-100'}`}>
-                      <label className={`block text-xs font-bold mb-3 ${isDarkMode ? 'text-blue-400' : 'text-blue-800'}`}>පන්ති වර්ගය (සියලු සිසුන් සඳහා):</label>
-                      <div className="flex flex-col gap-3">
-                        <label className="flex items-center gap-3 cursor-pointer">
-                          <input type="checkbox" checked={bulkSettings.isTheory} onChange={(e) => setBulkSettings({...bulkSettings, isTheory: e.target.checked})} className="w-5 h-5 accent-blue-600 rounded" />
-                          <span className={`text-sm font-bold ${isDarkMode ? 'text-slate-200' : 'text-gray-700'}`}>Theory</span>
-                        </label>
-                        <label className="flex items-center gap-3 cursor-pointer">
-                          <input type="checkbox" checked={bulkSettings.isRevision} onChange={(e) => setBulkSettings({...bulkSettings, isRevision: e.target.checked})} className="w-5 h-5 accent-blue-600 rounded" />
-                          <span className={`text-sm font-bold ${isDarkMode ? 'text-slate-200' : 'text-gray-700'}`}>Revision</span>
-                        </label>
-                        <label className="flex items-center gap-3 cursor-pointer">
-                          <input type="checkbox" checked={bulkSettings.isPaper} onChange={(e) => setBulkSettings({...bulkSettings, isPaper: e.target.checked})} className="w-5 h-5 accent-blue-600 rounded" />
-                          <span className={`text-sm font-bold ${isDarkMode ? 'text-slate-200' : 'text-gray-700'}`}>Paper Class</span>
-                        </label>
-                      </div>
-                    </div>
-
-                    <button type="submit" disabled={loading} className={`w-full text-white font-bold rounded-xl px-4 py-4 shadow-md transition mt-4 ${loading ? 'bg-blue-400' : 'bg-blue-600 hover:bg-blue-700'}`}>
-                      {loading ? 'රැඳී සිටින්න...' : 'Excel දත්ත ඇතුළත් කරන්න'}
-                    </button>
-                  </form>
-                )}
 
               </div>
             </div>
 
-            {/* දකුණු පැත්ත: Student List & Filters */}
-            <div className="lg:col-span-2">
-              <div className={`${bgCard} p-6 rounded-3xl min-h-[500px] h-full flex flex-col`}>
+            {/* දකුණු පැත්ත: Student List & Filters (වෙනම Scrollbar එකක් සහිතයි) */}
+            <div className="lg:col-span-7 xl:col-span-8 lg:h-full lg:overflow-hidden flex flex-col">
+              <div className={`${bgCard} p-5 sm:p-6 rounded-3xl min-h-[500px] lg:min-h-0 lg:h-full flex flex-col overflow-hidden`}>
                 
-                <h2 className={`text-xl font-bold mb-4 border-b pb-4 flex flex-col md:flex-row md:items-center justify-between gap-4 ${isDarkMode ? 'border-slate-800' : 'border-gray-200'}`}>
-                  <div className="flex items-center">
-                    <span className="mr-2">🎓</span> ලියාපදිංචි සිසුන්
-                    <span className={`ml-3 text-xs px-2 py-1 rounded-full font-bold ${isDarkMode ? 'bg-slate-800 text-blue-400' : 'bg-blue-100 text-blue-800'}`}>{filteredStudents.length}</span>
-                  </div>
-                  <button onClick={exportToExcel} className="bg-green-600 hover:bg-green-700 text-white text-sm font-bold px-4 py-2 rounded-xl transition flex items-center gap-2 shadow-md">
-                    <span>📊</span> Export to Excel
-                  </button>
-                </h2>
-                
-                {/* --- Search & Filters --- */}
-                <div className={`mb-6 grid grid-cols-1 md:grid-cols-4 gap-3 p-4 rounded-2xl border ${isDarkMode ? 'bg-slate-800/40 border-slate-700' : 'bg-blue-50/50 border-blue-100'}`}>
+                <div className="shrink-0">
+                  <h2 className={`text-xl font-bold mb-4 border-b pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${isDarkMode ? 'border-slate-800' : 'border-gray-200'}`}>
+                    <div className="flex items-center">
+                      <span className="mr-2">🎓</span> ලියාපදිංචි සිසුන්
+                      <span className={`ml-3 text-xs px-2 py-1 rounded-full font-bold ${isDarkMode ? 'bg-slate-800 text-blue-400' : 'bg-blue-100 text-blue-800'}`}>{filteredStudents.length}</span>
+                    </div>
+                    <button onClick={exportToExcel} className="bg-green-600 hover:bg-green-700 text-white text-sm font-bold px-4 py-2 rounded-xl transition flex items-center justify-center gap-2 shadow-md">
+                      <span>📊</span> Export to Excel
+                    </button>
+                  </h2>
                   
-                  <div className="md:col-span-4 relative">
-                    <span className="absolute left-3 top-3 opacity-50">🔍</span>
-                    <input 
-                      type="text" 
-                      placeholder="නමෙන් සොයන්න..." 
-                      value={searchTerm} 
-                      onChange={(e) => setSearchTerm(e.target.value)} 
-                      className={`w-full pl-10 pr-4 py-2.5 rounded-xl border outline-none text-sm transition ${inputBg}`} 
-                    />
-                  </div>
-                  
-                  <div>
-                    <select value={filterYear} onChange={(e) => setFilterYear(e.target.value)} className={`w-full px-3 py-2.5 rounded-xl border outline-none text-sm transition cursor-pointer ${inputBg}`}>
-                      <option value="All">සියලුම වර්ෂ</option>
-                      {uniqueYears.map((y, i) => <option key={i} value={y}>{y}</option>)}
-                    </select>
-                  </div>
-                  
-                  <div>
-                    <select value={filterCenter} onChange={(e) => setFilterCenter(e.target.value)} className={`w-full px-3 py-2.5 rounded-xl border outline-none text-sm transition cursor-pointer ${inputBg}`}>
-                      <option value="All">සියලුම මධ්‍යස්ථාන</option>
-                      {uniqueCenters.map((c, i) => <option key={i} value={c}>{c}</option>)}
-                    </select>
-                  </div>
+                  {/* --- Search & Filters --- */}
+                  <div className={`mb-4 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 p-4 rounded-2xl border ${isDarkMode ? 'bg-slate-800/40 border-slate-700' : 'bg-blue-50/50 border-blue-100'}`}>
+                    
+                    <div className="sm:col-span-2 md:col-span-4 relative">
+                      <span className="absolute left-3 top-3 opacity-50">🔍</span>
+                      <input 
+                        type="text" 
+                        placeholder="නමෙන් හෝ ශිෂ්‍ය අංකයෙන් සොයන්න..." 
+                        value={searchTerm} 
+                        onChange={(e) => setSearchTerm(e.target.value)} 
+                        className={`w-full pl-10 pr-4 py-2.5 rounded-xl border outline-none text-sm transition ${inputBg}`} 
+                      />
+                    </div>
+                    
+                    <div>
+                      <select value={filterYear} onChange={(e) => setFilterYear(e.target.value)} className={`w-full px-3 py-2.5 rounded-xl border outline-none text-sm transition cursor-pointer ${inputBg}`}>
+                        <option value="All">සියලුම වර්ෂ</option>
+                        {uniqueYears.map((y, i) => <option key={i} value={y}>{y}</option>)}
+                      </select>
+                    </div>
+                    
+                    <div>
+                      <select value={filterCenter} onChange={(e) => setFilterCenter(e.target.value)} className={`w-full px-3 py-2.5 rounded-xl border outline-none text-sm transition cursor-pointer ${inputBg}`}>
+                        <option value="All">සියලුම මධ්‍යස්ථාන</option>
+                        {uniqueCenters.map((c, i) => <option key={i} value={c}>{c}</option>)}
+                      </select>
+                    </div>
 
-                  <div className="md:col-span-2">
-                    <select value={filterClass} onChange={(e) => setFilterClass(e.target.value)} className={`w-full px-3 py-2.5 rounded-xl border outline-none text-sm transition cursor-pointer ${inputBg}`}>
-                      <option value="All">සියලුම පන්ති වර්ග</option>
-                      <option value="Theory">Theory</option>
-                      <option value="Revision">Revision</option>
-                      <option value="Paper">Paper</option>
-                    </select>
-                  </div>
+                    <div className="sm:col-span-2 md:col-span-2">
+                      <select value={filterClass} onChange={(e) => setFilterClass(e.target.value)} className={`w-full px-3 py-2.5 rounded-xl border outline-none text-sm transition cursor-pointer ${inputBg}`}>
+                        <option value="All">සියලුම පන්ති වර්ග</option>
+                        <option value="Theory">Theory</option>
+                        <option value="Revision">Revision</option>
+                        <option value="Paper">Paper</option>
+                      </select>
+                    </div>
 
+                  </div>
                 </div>
                 
-                {/* --- Student List Render --- */}
+                {/* දකුණු පැත්තේ Scroll වන Student List කොටස */}
                 <div className="flex-1 overflow-y-auto pr-2 space-y-3 custom-scrollbar">
                   {isFetchingStudents ? (
                     <div className={`text-center py-20 ${textMuted}`}>සිසුන්ගේ දත්ත ලබාගනිමින් පවතී...</div>
@@ -598,12 +729,19 @@ export default function AdminStudentsPage() {
                     <div className={`text-center py-20 ${textMuted}`}><span className="text-5xl block mb-4 opacity-50">📭</span>සෙවුමට අදාළ සිසුන් නොමැත.</div>
                   ) : (
                     filteredStudents.map((student) => (
-                      <div key={student._id} className={`flex flex-col sm:flex-row items-start sm:items-center justify-between p-5 rounded-2xl border transition-all ${student.status === 'Inactive' ? (isDarkMode ? 'bg-slate-900/50 border-slate-800 opacity-60 grayscale' : 'bg-gray-50 border-gray-200 opacity-60 grayscale') : (isDarkMode ? 'bg-slate-800 border-slate-700 hover:border-slate-600' : 'bg-white border-blue-100 shadow-sm hover:shadow-md')}`}>
+                      <div key={student._id} className={`flex flex-col sm:flex-row items-start sm:items-center justify-between p-4 sm:p-5 rounded-2xl border transition-all ${student.status === 'Inactive' ? (isDarkMode ? 'bg-slate-900/50 border-slate-800 opacity-60 grayscale' : 'bg-gray-50 border-gray-200 opacity-60 grayscale') : (isDarkMode ? 'bg-slate-800 border-slate-700 hover:border-slate-600' : 'bg-white border-blue-100 shadow-sm hover:shadow-md')}`}>
                         
                         <div className="flex-1 mb-4 sm:mb-0 w-full overflow-hidden cursor-pointer" onClick={() => openStudentProfile(student)}>
-                          <h3 className={`font-bold text-lg hover:underline decoration-blue-500 ${student.status === 'Inactive' ? (isDarkMode ? 'text-slate-500 line-through' : 'text-gray-500 line-through') : (isDarkMode ? 'text-white' : 'text-gray-900')}`}>
-                            {student.name}
-                          </h3>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h3 className={`font-bold text-lg hover:underline decoration-blue-500 ${student.status === 'Inactive' ? (isDarkMode ? 'text-slate-500 line-through' : 'text-gray-500 line-through') : (isDarkMode ? 'text-white' : 'text-gray-900')}`}>
+                              {student.name}
+                            </h3>
+                            {student.studentId && (
+                              <span className={`text-[11px] font-black px-2 py-0.5 rounded-md tracking-wider ${isDarkMode ? 'bg-slate-900 text-amber-400 border border-slate-700' : 'bg-amber-50 text-amber-700 border border-amber-200'}`}>
+                                #{student.studentId}
+                              </span>
+                            )}
+                          </div>
                           <p className={`text-xs mt-1 font-medium ${isDarkMode ? 'text-slate-400' : 'text-gray-500'}`}>
                             📞 {student.email} | 🏛️ {student.center} | 🎓 {student.alYear}
                           </p>
@@ -614,7 +752,7 @@ export default function AdminStudentsPage() {
                           </div>
                         </div>
 
-                        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto shrink-0">
                           <button onClick={() => openEditModal(student)} className={`flex-1 sm:flex-none px-3 py-2 rounded-xl font-bold text-xs transition-all shadow-sm ${isDarkMode ? 'bg-blue-900/30 text-blue-400 hover:bg-blue-900/50 border border-blue-900/50' : 'bg-blue-100 text-blue-700 hover:bg-blue-200'}`}>
                             ✏️ Edit
                           </button>
@@ -637,7 +775,7 @@ export default function AdminStudentsPage() {
           {/* --- Edit Student Modal --- */}
           {isEditModalOpen && editStudentData && (
             <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm transition-opacity animate-fade-in">
-              <div className={`relative w-full max-w-lg overflow-y-auto p-6 md:p-8 rounded-3xl shadow-2xl ${isDarkMode ? 'bg-slate-900 border border-slate-700 text-white' : 'bg-white text-gray-900'}`}>
+              <div className={`relative w-full max-w-lg max-h-[90vh] overflow-y-auto custom-scrollbar p-6 md:p-8 rounded-3xl shadow-2xl ${isDarkMode ? 'bg-slate-900 border border-slate-700 text-white' : 'bg-white text-gray-900'}`}>
                 
                 <button onClick={() => setIsEditModalOpen(false)} className={`absolute top-4 right-4 p-2 rounded-full font-bold text-xl ${isDarkMode ? 'bg-slate-800 text-gray-400 hover:text-white' : 'bg-gray-100 text-gray-600 hover:text-red-500'}`}>✖</button>
                 <h2 className="text-2xl font-bold mb-6 flex items-center gap-2">✏️ සිසුවා යාවත්කාලීන කිරීම</h2>
@@ -646,6 +784,10 @@ export default function AdminStudentsPage() {
                   <div>
                     <label className={`block text-xs font-bold mb-1 ${isDarkMode ? 'text-slate-300' : 'text-gray-700'}`}>සිසුවාගේ නම</label>
                     <input type="text" required value={editStudentData.name} onChange={(e) => setEditStudentData({...editStudentData, name: e.target.value})} className={`w-full px-4 py-3 rounded-xl border outline-none transition ${inputBg}`}/>
+                  </div>
+                  <div>
+                    <label className={`block text-xs font-bold mb-1 ${isDarkMode ? 'text-slate-300' : 'text-gray-700'}`}>හැඳුනුම්පත් අංකය (ID / NIC Number)</label>
+                    <input type="text" value={editStudentData.nic} onChange={(e) => setEditStudentData({...editStudentData, nic: e.target.value})} className={`w-full px-4 py-3 rounded-xl border outline-none transition ${inputBg}`} placeholder="උදා: 200712345678"/>
                   </div>
                   <div>
                     <label className={`block text-xs font-bold mb-1 ${isDarkMode ? 'text-slate-300' : 'text-gray-700'}`}>WhatsApp අංකය</label>
@@ -660,8 +802,10 @@ export default function AdminStudentsPage() {
                     <div>
                       <label className={`block text-xs font-bold mb-1 ${isDarkMode ? 'text-slate-300' : 'text-gray-700'}`}>A/L වර්ෂය</label>
                       <select value={editStudentData.alYear} onChange={(e) => setEditStudentData({...editStudentData, alYear: e.target.value})} className={`w-full px-3 py-3 rounded-xl border outline-none transition ${inputBg}`}>
+                        <option value="2026">2026</option>
                         <option value="2027">2027</option>
                         <option value="2028">2028</option>
+                        <option value="2029">2029</option>
                       </select>
                     </div>
                     <div>
@@ -715,7 +859,7 @@ export default function AdminStudentsPage() {
           {/* --- Student Profile Modal --- */}
           {selectedStudent && !isEditModalOpen && (
             <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm transition-opacity animate-fade-in">
-              <div className={`relative w-full max-w-4xl max-h-[90vh] overflow-y-auto p-6 md:p-8 rounded-3xl shadow-2xl ${isDarkMode ? 'bg-slate-900 border border-slate-700 text-white' : 'bg-white text-gray-900'}`}>
+              <div className={`relative w-full max-w-4xl max-h-[90vh] overflow-y-auto custom-scrollbar p-6 md:p-8 rounded-3xl shadow-2xl ${isDarkMode ? 'bg-slate-900 border border-slate-700 text-white' : 'bg-white text-gray-900'}`}>
                 
                 <button onClick={() => setSelectedStudent(null)} className={`absolute top-4 right-4 p-2 rounded-full font-bold text-xl ${isDarkMode ? 'bg-slate-800 text-gray-400 hover:text-white' : 'bg-gray-100 text-gray-600 hover:text-red-500'}`}>✖</button>
                 
@@ -726,7 +870,7 @@ export default function AdminStudentsPage() {
                   <div>
                     <h2 className="text-2xl md:text-3xl font-black leading-tight">{selectedStudent.name}</h2>
                     <p className={`text-sm font-medium mt-1 ${isDarkMode ? 'text-slate-400' : 'text-gray-500'}`}>
-                      {selectedStudent.alYear} A/L | {selectedStudent.center} | {selectedStudent.email}
+                      {selectedStudent.studentId ? `ID: #${selectedStudent.studentId} | ` : ''}{selectedStudent.alYear} A/L | {selectedStudent.center} | {selectedStudent.email}
                     </p>
                   </div>
                 </div>

@@ -6,6 +6,8 @@ export const dynamic = 'force-dynamic';
 
 const UserSchema = new mongoose.Schema({
   name: { type: String, required: true },
+  nic: { type: String, default: '' },
+  studentId: { type: String, default: '' },
   username: { type: String }, 
   email: { type: String }, 
   password: { type: String, required: true },
@@ -26,7 +28,7 @@ const User = mongoose.model('User', UserSchema);
 export async function POST(req) {
   try {
     const body = await req.json();
-    const { name, email, password, alYear, center, classTypes } = body;
+    const { name, nic, studentId, email, password, alYear, center, classTypes } = body;
     await connectToDatabase();
 
     const existingUser = await User.findOne({
@@ -37,7 +39,6 @@ export async function POST(req) {
       return NextResponse.json({ message: 'මෙම අංකයෙන් ගිණුමක් දැනටමත් පවතී!' }, { status: 400 });
     }
 
-    // 🔴 ඔබ ඉල්ලා සිටි ආකාරයට සකස් කළ කොටස
     const finalClasses = [];
     if (classTypes && classTypes.length > 0) {
       classTypes.forEach(c => finalClasses.push(c));
@@ -46,7 +47,9 @@ export async function POST(req) {
     }
 
     const newUser = new User({
-      name, 
+      name,
+      nic: nic || '',
+      studentId: studentId || '',
       email: email, 
       username: email, 
       password, 
@@ -81,6 +84,8 @@ export async function GET(req) {
     const formattedUsers = users.map(u => ({
       _id: u._id,
       name: u.name || 'Unknown',
+      nic: u.nic || '',
+      studentId: u.studentId || '',
       email: u.email || u.username || 'No Number', 
       alYear: u.alYear || '2027',
       center: u.center || 'Online',
@@ -119,13 +124,13 @@ export async function DELETE(req) {
   }
 }
 
-// ළමයෙකුගේ දත්ත යාවත්ಕාලීන කිරීම (Edit Student - PUT)
+// ළමයෙකුගේ දත්ත යාවත්කාලීන කිරීම (Edit Student - PUT)
 export async function PUT(request) {
   try {
     await connectToDatabase(); 
 
     const body = await request.json();
-    const { id, name, email, password, alYear, center, classTypes } = body;
+    const { id, name, nic, studentId, email, password, alYear, center, classTypes } = body;
 
     const finalClasses = [];
     if (classTypes && classTypes.length > 0) {
@@ -135,15 +140,18 @@ export async function PUT(request) {
     }
 
     const updateData = { 
-      name, 
-      email, 
+      name,
+      nic: nic || '',
+      studentId: studentId || '',
+      email,
+      username: email,
       alYear, 
       center, 
       classTypes: finalClasses 
     };
     
     if (password) {
-       updateData.password = password; 
+      updateData.password = password; 
     }
 
     const updatedUser = await User.findByIdAndUpdate(id, { $set: updateData }, { new: true, strict: false });
