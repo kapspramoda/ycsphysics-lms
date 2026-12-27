@@ -93,8 +93,9 @@ export async function GET(req) {
     }
 
     const marks = await Mark.find(query).sort({ date: -1, _id: -1 }).lean();
-    // Student query එකක් නම් (email parameter ඇති විට) එක් එක් paper එකේ Rank සහ Highest Score ගණනය කිරීම
-    if (email && marks.length > 0) {
+
+    // Student හෝ නිශ්චිත email query එකක් නම් එක් එක් paper එකේ Rank සහ Highest Score ගණනය කිරීම
+    if (query.email && marks.length > 0) {
       const paperNames = [...new Set(marks.map((m) => m.paperName).filter(Boolean))];
       const years = [...new Set(marks.map((m) => m.alYear).filter(Boolean))];
 
@@ -129,8 +130,9 @@ export async function GET(req) {
         };
       });
 
-      return NextResponse.json({ marks: enrichedMarks }, { status: 200 });
+      return NextResponse.json({ marks: enrichedMarks }, { status: 200, headers: NO_STORE_HEADERS });
     }
+
     return NextResponse.json({ marks }, { status: 200, headers: NO_STORE_HEADERS });
   } catch (error) {
     console.error('Marks GET Error:', error);
