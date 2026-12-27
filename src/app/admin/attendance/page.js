@@ -1,394 +1,652 @@
 "use client";
-import React, { useState, useEffect } from 'react';
-import { useRouter } from 'next/navigation';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import * as XLSX from 'xlsx';
+import {
+  CheckSquare,
+  Check,
+  X,
+  Trash2,
+  Calendar,
+  MapPin,
+  Download,
+  RefreshCw,
+  Users,
+  Sparkles,
+} from 'lucide-react';
+import { useAdminUI } from '@/components/admin/AdminShell';
+import { siteConfig, activeTheme } from '@/config/siteConfig';
+
+function getLocalToday() {
+  const d = new Date();
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+const TEXT = {
+  si: {
+    singleTitle: 'තනි සිසුවෙකු සටහන් කිරීම',
+    dateLabel: 'දිනය',
+    noteLabel: 'ස්ථානය / පන්ති සටහන',
+    notePlaceholder: 'මධ්‍යස්ථානය තෝරන්න හෝ ටයිප් කරන්න',
+    cohortLabel: siteConfig.labels?.cohort || 'A/L වර්ෂය',
+    studentLabel: 'සිසුවාගේ නම',
+    selectStudent: 'සිසුවෙකු තෝරන්න...',
+    noStudentsInBatch: 'මෙම කණ්ඩායමේ සිසුන් නැත',
+    statusLabel: 'තත්ත්වය (Status)',
+    markBtn: 'පැමිණීම සටහන් කරන්න',
+    marking: 'සටහන් කරමින්...',
+    monthlyTitle: 'මාසික පැමිණීමේ වාර්තා',
+    exportExcel: 'Export Excel',
+    noCenters: 'මධ්‍යස්ථාන නැත',
+    quickMarkLabel: 'Quick Mark දිනය:',
+    quickNotePlaceholder: 'පන්ති සටහන (Optional)',
+    noCenterStudents: 'මෙම කණ්ඩායමට සහ මධ්‍යස්ථානයට අදාළ සිසුන් ලියාපදිංචි වී නොමැත.',
+    studentsCount: 'සිසුන්',
+    deleteTitle: 'පැමිණීමේ සටහන මකා දමන්නද?',
+    deleteMsg: 'මෙම දිනයේ සිසුවාගේ පැමිණීමේ සටහන ඉවත් කරනු ඇත.',
+    deleteBtn: 'මකන්න',
+    selectStudentErr: 'කරුණාකර සිසුවෙකු තෝරන්න.',
+    savedMsg: 'පැමිණීම සාර්ථකව සටහන් කරන ලදී!',
+    deletedMsg: 'සටහන මකා දමන ලදී.',
+    noExportData: 'Export කිරීමට සිසුන් නොමැත.',
+    exportedMsg: 'පැමිණීමේ වාර්තාව Excel වෙත Export කළා.',
+  },
+  en: {
+    singleTitle: 'Mark Single Student',
+    dateLabel: 'Date',
+    noteLabel: 'Center / Class Note',
+    notePlaceholder: 'Select or type center/note',
+    cohortLabel: siteConfig.labels?.cohortEn || 'A/L Year / Batch',
+    studentLabel: 'Student Name',
+    selectStudent: 'Select a student...',
+    noStudentsInBatch: 'No students in this batch',
+    statusLabel: 'Status',
+    markBtn: 'Mark Attendance',
+    marking: 'Saving...',
+    monthlyTitle: 'Monthly Attendance Sheet',
+    exportExcel: 'Export Excel',
+    noCenters: 'No centers',
+    quickMarkLabel: 'Quick Mark Date:',
+    quickNotePlaceholder: 'Class note (Optional)',
+    noCenterStudents: 'No students registered for this batch and center.',
+    studentsCount: 'Students',
+    deleteTitle: 'Delete attendance record?',
+    deleteMsg: 'This student attendance entry for the selected day will be removed.',
+    deleteBtn: 'Delete',
+    selectStudentErr: 'Please select a student.',
+    savedMsg: 'Attendance recorded successfully!',
+    deletedMsg: 'Attendance record deleted.',
+    noExportData: 'No students to export.',
+    exportedMsg: 'Attendance exported to Excel.',
+  },
+};
 
 export default function AdminAttendancePage() {
-  const router = useRouter();
-  const [isSidebarOpen, setIsSidebarOpen] = useState(false);
-  const [isAuthorized, setIsAuthorized] = useState(false);
-  const [isDarkMode, setIsDarkMode] = useState(false);
-  const [adminRole, setAdminRole] = useState('Admin'); // 🔴 අලුත්: Role State
+  const { toast, confirmAction, lang } = useAdminUI();
+  const L = TEXT[lang === 'en' ? 'en' : 'si'];
 
-  const today = new Date().toISOString().split('T')[0]; 
-  const currentMonth = today.substring(0, 7); 
+  const today = useMemo(() => getLocalToday(), []);
+  const currentMonth = today.slice(0, 7);
+  const defaultCohort = siteConfig.defaultCohorts?.[0] || '2026';
 
-  const [formData, setFormData] = useState({ date: today, alYear: '2026', email: '', status: 'Present', note: '' });
-  const [msg, setMsg] = useState({ type: '', text: '' });
+  const [formData, setFormData] = useState({
+    date: today,
+    alYear: defaultCohort,
+    email: '',
+    status: 'Present',
+    note: '',
+  });
   const [loading, setLoading] = useState(false);
-  
-  const [allStudents, setAllStudents] = useState([]); 
+
+  const [allStudents, setAllStudents] = useState([]);
+  const [savedCenters, setSavedCenters] = useState([]);
+  const [availableYears, setAvailableYears] = useState(
+    siteConfig.defaultCohorts || ['2026', '2027', '2028', '2029']
+  );
+
   const [attendanceRecords, setAttendanceRecords] = useState([]);
-  
-  const [viewMonth, setViewMonth] = useState(currentMonth); 
-  const [selectedYearView, setSelectedYearView] = useState('2026'); 
+  const [isFetchingAttendance, setIsFetchingAttendance] = useState(false);
+
+  const [viewMonth, setViewMonth] = useState(currentMonth);
+  const [selectedYearView, setSelectedYearView] = useState(defaultCohort);
   const [selectedCenterView, setSelectedCenterView] = useState('');
 
   const [quickMarkDate, setQuickMarkDate] = useState(today);
   const [quickMarkNote, setQuickMarkNote] = useState('');
 
-  useEffect(() => {
-    const savedTheme = localStorage.getItem('theme');
-    if (savedTheme === 'dark') setIsDarkMode(true);
-
-    const adminToken = localStorage.getItem('isAdminLoggedIn');
-    const role = localStorage.getItem('adminRole') || 'Admin'; // 🔴
-
-    if (!adminToken) {
-      router.push('/admin/login');
-    } else {
-      setAdminRole(role); // 🔴
-      setIsAuthorized(true);
-      const fetchAllStudents = async () => {
-        try {
-          const res = await fetch('/api/users?year=All', { cache: 'no-store' });
-          const data = await res.json();
-          if (data.users) setAllStudents(data.users);
-        } catch (error) { console.error(error); }
-      };
-      fetchAllStudents();
-    }
-  }, [router]);
-
-  const toggleTheme = () => {
-    const newTheme = !isDarkMode;
-    setIsDarkMode(newTheme);
-    localStorage.setItem('theme', newTheme ? 'dark' : 'light');
-  };
-
-  const handleLogout = () => {
-    localStorage.removeItem('isAdminLoggedIn');
-    localStorage.removeItem('adminRole');
-    router.push('/');
-  };
-
-  const fetchAttendance = async () => {
+  const fetchMeta = useCallback(async () => {
     try {
-      const res = await fetch(`/api/attendance?month=${viewMonth}&year=${selectedYearView}`, { cache: 'no-store' });
-      const data = await res.json();
-      if (data.records) setAttendanceRecords(data.records);
-    } catch (error) { console.error(error); }
-  };
+      const [usersRes, classesRes, centersRes] = await Promise.allSettled([
+        fetch('/api/users?year=All', { cache: 'no-store' }),
+        fetch('/api/classes', { cache: 'no-store' }),
+        fetch('/api/centers', { cache: 'no-store' }),
+      ]);
+
+      let studentYears = [];
+      if (usersRes.status === 'fulfilled' && usersRes.value.ok) {
+        const data = await usersRes.value.json().catch(() => ({}));
+        const list = Array.isArray(data.users) ? data.users : [];
+        setAllStudents(list);
+        studentYears = list.map((s) => String(s.alYear || '').trim()).filter(Boolean);
+      }
+
+      let classYears = [];
+      if (classesRes.status === 'fulfilled' && classesRes.value.ok) {
+        const data = await classesRes.value.json().catch(() => ({}));
+        const list = Array.isArray(data.classes) ? data.classes : [];
+        classYears = list.map((c) => String(c.alYear || '').trim()).filter(Boolean);
+      }
+
+      if (centersRes.status === 'fulfilled' && centersRes.value.ok) {
+        const data = await centersRes.value.json().catch(() => ({}));
+        setSavedCenters(Array.isArray(data.centers) ? data.centers : []);
+      }
+
+      const mergedYears = [
+        ...new Set([...(siteConfig.defaultCohorts || []), ...classYears, ...studentYears]),
+      ].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+      if (mergedYears.length > 0) setAvailableYears(mergedYears);
+    } catch (error) {
+      console.error('Attendance meta fetch error:', error);
+    }
+  }, []);
 
   useEffect(() => {
-    if (isAuthorized) fetchAttendance(); 
-  }, [viewMonth, selectedYearView, isAuthorized]);
+    fetchMeta();
+    const onUpdated = () => fetchMeta();
+    window.addEventListener('classesUpdated', onUpdated);
+    return () => window.removeEventListener('classesUpdated', onUpdated);
+  }, [fetchMeta]);
 
-  const allUniqueCenters = [...new Set(allStudents.map(s => s.center || 'Online'))];
-  const studentsInYear = allStudents.filter(s => s.alYear === selectedYearView);
-  const uniqueCentersInYear = [...new Set(studentsInYear.map(s => s.center || 'Online'))];
-  const activeCenter = uniqueCentersInYear.includes(selectedCenterView) ? selectedCenterView : (uniqueCentersInYear[0] || '');
+  const fetchAttendance = useCallback(async () => {
+    if (!viewMonth || !selectedYearView) return;
+    setIsFetchingAttendance(true);
+    try {
+      const res = await fetch(
+        `/api/attendance?month=${encodeURIComponent(viewMonth)}&year=${encodeURIComponent(selectedYearView)}`,
+        { cache: 'no-store' }
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.message || 'Failed to load attendance.');
+      setAttendanceRecords(Array.isArray(data.records) ? data.records : []);
+    } catch (error) {
+      toast(error.message, 'error');
+    } finally {
+      setIsFetchingAttendance(false);
+    }
+  }, [viewMonth, selectedYearView, toast]);
+
+  useEffect(() => {
+    fetchAttendance();
+  }, [fetchAttendance]);
+
+  const allUniqueCenters = useMemo(() => {
+    const defaults = (siteConfig.defaultCenters || []).map((c) => c.name);
+    return [
+      ...new Set([
+        ...defaults,
+        ...savedCenters.map((c) => String(c.center || '').trim()).filter(Boolean),
+        ...allStudents.map((s) => String(s.center || 'Online').trim()).filter(Boolean),
+      ]),
+    ];
+  }, [savedCenters, allStudents]);
+
+  const studentsInYear = useMemo(
+    () => allStudents.filter((s) => s.alYear === selectedYearView),
+    [allStudents, selectedYearView]
+  );
+
+  const uniqueCentersInYear = useMemo(
+    () => [...new Set(studentsInYear.map((s) => s.center || 'Online'))],
+    [studentsInYear]
+  );
+
+  const activeCenter = uniqueCentersInYear.includes(selectedCenterView)
+    ? selectedCenterView
+    : uniqueCentersInYear[0] || '';
 
   useEffect(() => {
     setQuickMarkNote(activeCenter);
   }, [activeCenter]);
 
-  const centerStudents = studentsInYear.filter(s => (s.center || 'Online') === activeCenter);
-  const currentYearStudents = allStudents.filter(s => s.alYear === formData.alYear);
+  const centerStudents = useMemo(
+    () => studentsInYear.filter((s) => (s.center || 'Online') === activeCenter),
+    [studentsInYear, activeCenter]
+  );
+
+  const currentYearStudents = useMemo(
+    () => allStudents.filter((s) => s.alYear === formData.alYear),
+    [allStudents, formData.alYear]
+  );
+
+  const { uniqueDates, attendanceMap, dateNotes } = useMemo(() => {
+    const dates = [...new Set(attendanceRecords.map((r) => r.date))].sort();
+    const map = {};
+    const notes = {};
+    attendanceRecords.forEach((record) => {
+      if (!map[record.email]) map[record.email] = {};
+      map[record.email][record.date] = { status: record.status, id: record._id };
+      if (record.note) notes[record.date] = record.note;
+    });
+    return { uniqueDates: dates, attendanceMap: map, dateNotes: notes };
+  }, [attendanceRecords]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!formData.email) {
-      setMsg({ type: 'error', text: 'කරුණාකර සිසුවෙකු තෝරන්න.' });
+      toast(L.selectStudentErr, 'error');
       return;
     }
-    setLoading(true);
-    setMsg({ type: '', text: '' });
 
+    setLoading(true);
     try {
-      const response = await fetch('/api/attendance', {
+      const res = await fetch('/api/attendance', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(formData),
       });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.message || 'Failed to record attendance.');
 
-      if (response.ok) {
-        setMsg({ type: 'success', text: 'පැමිණීම සටහන් කළා! ✅' });
-        const currentIndex = currentYearStudents.findIndex(s => s.email === formData.email);
-        if (currentIndex !== -1 && currentIndex < currentYearStudents.length - 1) {
-          setFormData(prev => ({ ...prev, email: currentYearStudents[currentIndex + 1].email }));
-        }
-        fetchAttendance();
-      } else { throw new Error('අසාර්ථකයි.'); }
+      toast(L.savedMsg, 'success');
+
+      const idx = currentYearStudents.findIndex((s) => s.email === formData.email);
+      if (idx !== -1 && idx < currentYearStudents.length - 1) {
+        setFormData((prev) => ({ ...prev, email: currentYearStudents[idx + 1].email }));
+      }
+      fetchAttendance();
     } catch (error) {
-      setMsg({ type: 'error', text: error.message });
+      toast(error.message, 'error');
     } finally {
       setLoading(false);
-      setTimeout(() => setMsg({ type: '', text: '' }), 2000);
     }
   };
 
   const handleQuickMark = async (email, status) => {
     try {
-      await fetch('/api/attendance', {
+      const res = await fetch('/api/attendance', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ 
-          date: quickMarkDate, 
-          alYear: selectedYearView, 
-          email: email, 
-          status: status, 
-          note: quickMarkNote 
+        body: JSON.stringify({
+          date: quickMarkDate,
+          alYear: selectedYearView,
+          email,
+          status,
+          note: quickMarkNote,
         }),
       });
-      fetchAttendance(); 
-    } catch (error) { console.error("Quick mark error:", error); }
-  };
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.message || 'Failed.');
 
-  const handleDelete = async (id) => {
-    if (confirm('මෙම සටහන මකා දැමීමට අවශ්‍යද?')) {
-      await fetch('/api/attendance', { method: 'DELETE', body: JSON.stringify({ id }) });
+      toast(`${status} marked.`, 'success');
       fetchAttendance();
+    } catch (error) {
+      toast(error.message, 'error');
     }
   };
 
-  const uniqueDates = [...new Set(attendanceRecords.map(r => r.date))].sort();
-  const attendanceMap = {};
-  const dateNotes = {}; 
+  const handleDelete = async (id) => {
+    const ok = await confirmAction({
+      title: L.deleteTitle,
+      message: L.deleteMsg,
+      confirmText: L.deleteBtn,
+      danger: true,
+    });
+    if (!ok) return;
 
-  attendanceRecords.forEach(record => {
-    if (!attendanceMap[record.email]) attendanceMap[record.email] = {};
-    attendanceMap[record.email][record.date] = { status: record.status, id: record._id };
-    if (record.note) dateNotes[record.date] = record.note;
-  });
+    try {
+      const res = await fetch('/api/attendance', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.message || 'Delete failed.');
 
-  const bgMain = isDarkMode ? "bg-slate-950 text-slate-100" : "bg-gray-100 text-gray-800";
-  const bgCard = isDarkMode ? "bg-slate-900 border border-slate-800 shadow-none" : "bg-white border-transparent shadow-lg";
-  const textMuted = isDarkMode ? "text-slate-400" : "text-gray-500";
-  const headerBg = isDarkMode ? "bg-slate-900 border-b border-slate-800" : "bg-white shadow-sm border-b border-gray-200";
-  const inputBg = isDarkMode ? "bg-slate-800 border-slate-700 text-white" : "bg-gray-50 border-gray-200 text-gray-900";
-  const tableHeadBg = isDarkMode ? "bg-slate-800 text-slate-300 border-slate-700" : "bg-slate-100 text-slate-700 border-slate-200";
-  const tableRowHover = isDarkMode ? "hover:bg-slate-800/50" : "hover:bg-slate-50";
-  const stickyColBg = isDarkMode ? "bg-slate-900 border-slate-700" : "bg-white border-slate-200";
+      toast(L.deletedMsg, 'success');
+      fetchAttendance();
+    } catch (error) {
+      toast(error.message, 'error');
+    }
+  };
 
-  if (!isAuthorized) {
-    return <div className={`min-h-screen flex items-center justify-center ${isDarkMode ? 'bg-slate-950 text-white' : 'bg-slate-900 text-slate-400'}`}><p className="font-bold">පද්ධතියට ඇතුළු වෙමින් පවතී...</p></div>;
-  }
+  const exportMonthlyExcel = () => {
+    if (centerStudents.length === 0) {
+      toast(L.noExportData, 'info');
+      return;
+    }
+    const rows = centerStudents.map((s) => {
+      const row = {
+        'Student ID': s.studentId || '',
+        Name: s.name,
+        WhatsApp: s.email,
+      };
+      let presentCount = 0;
+      uniqueDates.forEach((d) => {
+        const cell = attendanceMap[s.email]?.[d];
+        const col = dateNotes[d] ? `${d} (${dateNotes[d]})` : d;
+        row[col] = cell ? (cell.status === 'Present' ? 'P' : 'A') : '-';
+        if (cell?.status === 'Present') presentCount++;
+      });
+      row['Total Present'] = presentCount;
+      return row;
+    });
+    const ws = XLSX.utils.json_to_sheet(rows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Attendance');
+    XLSX.writeFile(wb, `${siteConfig.exportFilePrefix || 'LMS'}_Attendance_${selectedYearView}_${viewMonth}.xlsx`);
+    toast(L.exportedMsg, 'success');
+  };
+
+  const cardBase = 'rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-white/10 shadow-sm';
+  const inputBase = `w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-slate-800/80 text-sm text-slate-900 dark:text-white placeholder-slate-400 outline-none focus:ring-2 transition ${activeTheme.ringFocus}`;
+  const labelBase = 'block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5';
 
   return (
-    <div className={`font-sans flex h-screen overflow-hidden transition-colors duration-300 ${bgMain}`}>
-      
-      <div className={`fixed inset-0 bg-black/60 z-40 md:hidden transition-opacity ${isSidebarOpen ? 'opacity-100' : 'opacity-0 pointer-events-none'}`} onClick={() => setIsSidebarOpen(false)}></div>
+    <div className="space-y-5 animate-fade-in">
+      <datalist id="attendance-centers-list">
+        {allUniqueCenters.map((center) => (
+          <option key={center} value={center} />
+        ))}
+      </datalist>
 
-      <aside className={`w-64 bg-slate-950 text-white flex flex-col fixed inset-y-0 left-0 z-50 transform ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full'} md:translate-x-0 md:static transition-transform duration-300 shadow-xl border-r border-slate-800`}>
-        <div className="p-6 border-b border-slate-800 font-bold text-xl flex items-center justify-between">
-          <span>⚙️ Admin Panel</span>
-          <button onClick={() => setIsSidebarOpen(false)} className="md:hidden text-gray-400 hover:text-white">✖</button>
-        </div>
-        
-        {/* 🔴 Sidebar Navigation with Roles */}
-        <nav className="flex-1 p-4 space-y-2 overflow-y-auto custom-scrollbar">
-          <a href="#" onClick={(e) => { e.preventDefault(); router.push('/admin'); }} className="flex items-center space-x-3 hover:bg-slate-800 px-4 py-3 rounded-xl transition text-gray-300 hover:text-white"><span>🏠</span><span>මුල් තිරය</span></a>
-          
-          {adminRole === 'Admin' && (
-            <a href="#" onClick={(e) => { e.preventDefault(); router.push('/admin/students'); }} className="flex items-center space-x-3 hover:bg-slate-800 px-4 py-3 rounded-xl transition text-gray-300 hover:text-white"><span>👥</span><span>සිසුන් කළමනාකරණය</span></a>
-          )}
-          
-          <a href="#" onClick={(e) => { e.preventDefault(); router.push('/admin/attendance'); }} className="flex items-center space-x-3 bg-teal-600 px-4 py-3 rounded-xl text-white font-bold shadow-md"><span>✅</span><span>පැමිණීම (Attendance)</span></a>
-          
-          {adminRole === 'Admin' && (
-            <>
-              <a href="#" onClick={(e) => { e.preventDefault(); router.push('/admin/videos'); }} className="flex items-center space-x-3 hover:bg-slate-800 px-4 py-3 rounded-xl transition text-gray-300 hover:text-white"><span>📺</span><span>වීඩියෝ පාඩම්</span></a>
-              <a href="#" onClick={(e) => { e.preventDefault(); router.push('/admin/tutes'); }} className="flex items-center space-x-3 hover:bg-slate-800 px-4 py-3 rounded-xl transition text-gray-300 hover:text-white"><span>📚</span><span>නිබන්ධන</span></a>
-              <a href="#" onClick={(e) => { e.preventDefault(); router.push('/admin/questions'); }} className="flex items-center space-x-3 hover:bg-slate-800 px-4 py-3 rounded-xl transition text-gray-300 hover:text-white"><span>📝</span><span>MCQ ප්‍රශ්න පත්‍ර</span></a>
-            </>
-          )}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+        {/* Left: Single Student Mark Form */}
+        <section className={`${cardBase} xl:col-span-3 flex flex-col`}>
+          <div className="p-4 sm:p-5 border-b border-slate-200/80 dark:border-white/10">
+            <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <CheckSquare className={`w-4 h-4 ${activeTheme.primaryText}`} />
+              {L.singleTitle}
+            </h2>
+          </div>
 
-          <a href="#" onClick={(e) => { e.preventDefault(); router.push('/admin/marks'); }} className="flex items-center space-x-3 hover:bg-slate-800 px-4 py-3 rounded-xl transition text-gray-300 hover:text-white"><span>📊</span><span>ලකුණු ඇතුළත් කිරීම</span></a>
-        </nav>
+          <form onSubmit={handleSubmit} className="p-4 sm:p-5 space-y-3.5">
+            <div>
+              <label className={labelBase}>{L.dateLabel}</label>
+              <input
+                type="date"
+                required
+                value={formData.date}
+                onChange={(e) => setFormData({ ...formData, date: e.target.value })}
+                className={inputBase}
+              />
+            </div>
 
-        <div className="p-4 border-t border-slate-800">
-          <button onClick={handleLogout} className="w-full bg-slate-800 hover:bg-red-900/50 text-white hover:text-red-400 font-bold py-3 rounded-xl transition">⬅ Logout</button>
-        </div>
-      </aside>
+            <div>
+              <label className={labelBase}>{L.noteLabel}</label>
+              <input
+                type="text"
+                list="attendance-centers-list"
+                value={formData.note}
+                onChange={(e) => setFormData({ ...formData, note: e.target.value })}
+                className={inputBase}
+                placeholder={L.notePlaceholder}
+              />
+            </div>
 
-      <main className="flex-1 flex flex-col h-screen overflow-y-auto relative">
-        
-        <header className={`${headerBg} p-4 flex justify-between items-center sticky top-0 z-30 transition-colors duration-300`}>
-          <div className="flex items-center">
-            <button onClick={() => setIsSidebarOpen(true)} className={`md:hidden p-2 mr-4 rounded-lg transition ${isDarkMode ? 'text-white hover:bg-slate-800' : 'text-slate-800 hover:bg-gray-100'}`}>
-              <span className="text-2xl font-bold">☰</span>
+            <div>
+              <label className={labelBase}>{L.cohortLabel}</label>
+              <select
+                value={formData.alYear}
+                onChange={(e) => setFormData({ ...formData, alYear: e.target.value, email: '' })}
+                className={inputBase}
+              >
+                {availableYears.map((yr) => (
+                  <option key={yr} value={yr}>{yr}</option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className={labelBase}>{L.studentLabel}</label>
+              <select
+                required
+                value={formData.email}
+                onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                className={inputBase}
+              >
+                <option value="" disabled>{L.selectStudent}</option>
+                {currentYearStudents.length === 0 ? (
+                  <option value="" disabled>{L.noStudentsInBatch}</option>
+                ) : (
+                  currentYearStudents.map((s) => (
+                    <option key={s.email} value={s.email}>
+                      {s.name} ({s.center || 'Online'})
+                    </option>
+                  ))
+                )}
+              </select>
+            </div>
+
+            <div>
+              <label className={labelBase}>{L.statusLabel}</label>
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setFormData({ ...formData, status: 'Present' })}
+                  className={`py-2.5 rounded-xl text-xs font-bold border inline-flex items-center justify-center gap-1.5 transition ${
+                    formData.status === 'Present'
+                      ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+                      : 'bg-slate-50 dark:bg-slate-800/70 border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  <Check className="w-4 h-4" /> Present
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFormData({ ...formData, status: 'Absent' })}
+                  className={`py-2.5 rounded-xl text-xs font-bold border inline-flex items-center justify-center gap-1.5 transition ${
+                    formData.status === 'Absent'
+                      ? 'bg-rose-600 text-white border-rose-600 shadow-sm'
+                      : 'bg-slate-50 dark:bg-slate-800/70 border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  <X className="w-4 h-4" /> Absent
+                </button>
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={loading}
+              className={`w-full py-3 rounded-xl text-white text-sm font-bold shadow-sm transition disabled:opacity-60 ${activeTheme.primaryBg}`}
+            >
+              {loading ? L.marking : L.markBtn}
             </button>
-            <h1 className="text-xl font-bold">පැමිණීම සටහන් කිරීම</h1>
-          </div>
-          
-          <div className="flex items-center space-x-4">
-            <button onClick={toggleTheme} className={`p-2 rounded-full transition-all focus:outline-none ${isDarkMode ? 'bg-slate-800 text-yellow-400 hover:bg-slate-700' : 'bg-teal-100 text-teal-600 hover:bg-teal-200'}`}>
-              {isDarkMode ? '☀️' : '🌙'}
-            </button>
-            <div className={`flex items-center gap-3 px-4 py-2 rounded-full border ${isDarkMode ? 'bg-slate-800 border-slate-700' : 'bg-purple-50 border-purple-100'}`}>
-              <div className="w-8 h-8 bg-teal-600 rounded-full flex items-center justify-center text-white font-bold">{adminRole.charAt(0)}</div>
-              <span className={`font-bold text-sm hidden sm:block ${isDarkMode ? 'text-purple-400' : 'text-purple-900'}`}>{adminRole} Mode</span>
-            </div>
-          </div>
-        </header>
+          </form>
+        </section>
 
-        <div className="p-6 md:p-10 max-w-[1600px] mx-auto w-full grid grid-cols-1 lg:grid-cols-4 gap-8">
-          
-          <div className={`${bgCard} p-8 rounded-3xl border-t-8 border-t-teal-500 lg:col-span-1 h-fit sticky top-24`}>
-            <h2 className="text-xl font-bold mb-6 text-center">✅ තනි සිසුවෙකු සටහන් කිරීම</h2>
-
-            {msg.text && <div className={`p-3 mb-4 rounded-lg text-sm font-bold text-center ${msg.type === 'error' ? 'bg-red-100 text-red-700' : 'bg-green-100 text-green-700'}`}>{msg.text}</div>}
-
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div>
-                <label className={`block text-sm font-bold mb-1 ${isDarkMode ? 'text-slate-300' : 'text-gray-700'}`}>දිනය</label>
-                <input type="date" required value={formData.date} onChange={(e) => setFormData({...formData, date: e.target.value})} className={`w-full px-4 py-3 rounded-xl border outline-none focus:ring-2 focus:ring-teal-500/50 ${inputBg}`}/>
-              </div>
-              
-              <div>
-                <label className={`block text-sm font-bold mb-1 ${isDarkMode ? 'text-slate-300' : 'text-gray-700'}`}>ස්ථානය / පන්ති සටහන</label>
-                <input type="text" list="centers" value={formData.note} onChange={(e) => setFormData({...formData, note: e.target.value})} className={`w-full px-4 py-3 rounded-xl border outline-none focus:ring-2 focus:ring-teal-500/50 text-sm ${inputBg}`} placeholder="මධ්‍යස්ථානය තෝරන්න හෝ ටයිප් කරන්න"/>
-                <datalist id="centers">
-                  {allUniqueCenters.map(center => <option key={center} value={center} />)}
-                </datalist>
+        {/* Right: Monthly Attendance Matrix */}
+        <section className={`${cardBase} xl:col-span-9 flex flex-col min-w-0`}>
+          <div className="p-4 sm:p-5 border-b border-slate-200/80 dark:border-white/10 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <Calendar className={`w-4 h-4 ${activeTheme.primaryText}`} />
+                <h2 className="text-base font-bold text-slate-900 dark:text-white">
+                  {L.monthlyTitle}
+                </h2>
               </div>
 
-              <div>
-                <label className={`block text-sm font-bold mb-1 ${isDarkMode ? 'text-slate-300' : 'text-gray-700'}`}>A/L වර්ෂය</label>
-                <select value={formData.alYear} onChange={(e) => setFormData({...formData, alYear: e.target.value, email: ''})} className={`w-full px-4 py-3 rounded-xl border outline-none focus:ring-2 focus:ring-teal-500/50 ${inputBg}`}>
-                  <option value="2026">2026 A/L</option>
-                  <option value="2027">2027 A/L</option>
-                  <option value="2028">2028 A/L</option>
-                </select>
-              </div>
-              
-              <div>
-                <label className={`block text-sm font-bold mb-1 ${isDarkMode ? 'text-slate-300' : 'text-gray-700'}`}>සිසුවාගේ නම</label>
-                <select required value={formData.email} onChange={(e) => setFormData({...formData, email: e.target.value})} className={`w-full px-4 py-3 rounded-xl border outline-none focus:ring-2 focus:ring-teal-500/50 font-medium ${inputBg}`}>
-                  <option value="" disabled hidden>සිසුවෙකු තෝරන්න...</option>
-                  {currentYearStudents.length === 0 ? (
-                    <option value="" disabled>මෙම වර්ෂයේ සිසුන් නැත</option>
-                  ) : (
-                    currentYearStudents.map(student => (
-                      <option key={student.email} value={student.email}>{student.name} ({student.center || 'Online'})</option>
-                    ))
-                  )}
-                </select>
-              </div>
-
-              <div>
-                <label className={`block text-sm font-bold mb-2 ${isDarkMode ? 'text-slate-300' : 'text-gray-700'}`}>තත්වය (Status)</label>
-                <div className="flex gap-4">
-                  <button type="button" onClick={() => setFormData({...formData, status: 'Present'})} className={`flex-1 py-3 rounded-xl font-bold border-2 transition ${formData.status === 'Present' ? 'bg-green-500/20 border-green-500 text-green-600' : (isDarkMode ? 'bg-slate-800 border-slate-700 text-slate-500' : 'bg-white border-gray-200 text-gray-400')}`}>✅ Present</button>
-                  <button type="button" onClick={() => setFormData({...formData, status: 'Absent'})} className={`flex-1 py-3 rounded-xl font-bold border-2 transition ${formData.status === 'Absent' ? 'bg-red-500/20 border-red-500 text-red-500' : (isDarkMode ? 'bg-slate-800 border-slate-700 text-slate-500' : 'bg-white border-gray-200 text-gray-400')}`}>❌ Absent</button>
-                </div>
-              </div>
-
-              <button type="submit" disabled={loading} className="w-full bg-teal-600 hover:bg-teal-700 text-white font-bold rounded-xl px-4 py-4 shadow-md transition mt-4">
-                {loading ? 'සටහන් කරමින්...' : 'පැමිණීම සටහන් කරන්න'}
-              </button>
-            </form>
-          </div>
-
-          <div className={`${bgCard} p-6 md:p-8 rounded-3xl lg:col-span-3 min-h-[500px]`}>
-            
-            <div className={`flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-8 border-b pb-6 ${isDarkMode ? 'border-slate-800' : 'border-gray-200'}`}>
-              <h2 className="text-xl md:text-2xl font-bold flex items-center">
-                <span className="mr-2">📅</span> මාසික පැමිණීමේ වාර්තා
-              </h2>
-              <div className="flex flex-wrap gap-3 w-full sm:w-auto">
-                <input type="month" value={viewMonth} onChange={(e) => setViewMonth(e.target.value)} className={`px-4 py-2 border rounded-xl text-sm font-bold outline-none focus:ring-2 focus:ring-teal-500/50 flex-1 ${inputBg}`}/>
-                
-                <select value={selectedYearView} onChange={(e) => setSelectedYearView(e.target.value)} className={`px-4 py-2 border rounded-xl text-sm font-bold outline-none focus:ring-2 focus:ring-teal-500/50 w-28 ${inputBg}`}>
-                  <option value="2026">2026</option>
-                  <option value="2027">2027</option>
-                  <option value="2028">2028</option>
-                </select>
-
-                <select value={activeCenter} onChange={(e) => setSelectedCenterView(e.target.value)} className={`px-4 py-2 border rounded-xl text-sm font-bold outline-none focus:ring-2 focus:ring-teal-500/50 min-w-[150px] ${inputBg}`}>
-                  {uniqueCentersInYear.length === 0 ? (
-                    <option value="" disabled>මධ්‍යස්ථාන නැත</option>
-                  ) : (
-                    uniqueCentersInYear.map(c => <option key={c} value={c}>{c}</option>)
-                  )}
-                </select>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={fetchAttendance}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isFetchingAttendance ? 'animate-spin' : ''}`} />
+                  Refresh
+                </button>
+                <button
+                  type="button"
+                  onClick={exportMonthlyExcel}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-sm transition"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  {L.exportExcel}
+                </button>
               </div>
             </div>
 
-            <div className={`flex items-center flex-wrap gap-3 p-4 rounded-2xl border mb-8 shadow-sm ${isDarkMode ? 'bg-teal-900/10 border-teal-800/40' : 'bg-teal-50/50 border-teal-100'}`}>
-              <span className={`font-bold text-sm ${isDarkMode ? 'text-teal-400' : 'text-teal-800'}`}>⚡ අලුත් දිනයක් සකසන්න:</span>
-              <input type="date" value={quickMarkDate} onChange={e => setQuickMarkDate(e.target.value)} className={`px-3 py-2 rounded-lg border outline-none text-sm font-bold focus:ring-2 focus:ring-teal-500/50 ${inputBg}`} />
-              <input type="text" value={quickMarkNote} onChange={e => setQuickMarkNote(e.target.value)} placeholder="පන්ති සටහන (Optional)" className={`px-3 py-2 rounded-lg border outline-none text-sm focus:ring-2 focus:ring-teal-500/50 flex-1 min-w-[150px] ${inputBg}`} />
-              <p className={`text-xs w-full mt-1 ${isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}>දිනය සකසා පහත වගුවේ අලුත් තීරුවෙන් සිසුන්ගේ පැමිණීම (✔/✖) ක්ලික් කරන්න.</p>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <input
+                type="month"
+                value={viewMonth}
+                onChange={(e) => setViewMonth(e.target.value)}
+                className={inputBase}
+              />
+              <select
+                value={selectedYearView}
+                onChange={(e) => setSelectedYearView(e.target.value)}
+                className={inputBase}
+              >
+                {availableYears.map((yr) => (
+                  <option key={yr} value={yr}>{yr}</option>
+                ))}
+              </select>
+              <select
+                value={activeCenter}
+                onChange={(e) => setSelectedCenterView(e.target.value)}
+                className={inputBase}
+              >
+                {uniqueCentersInYear.length === 0 ? (
+                  <option value="" disabled>{L.noCenters}</option>
+                ) : (
+                  uniqueCentersInYear.map((c) => <option key={c} value={c}>{c}</option>)
+                )}
+              </select>
             </div>
 
+            {/* Quick Mark Bar */}
+            <div className={`p-3.5 rounded-xl border flex flex-col sm:flex-row sm:items-center gap-3 ${activeTheme.primarySoftBg} ${activeTheme.primaryBorder}`}>
+              <span className={`inline-flex items-center gap-1.5 text-xs font-bold shrink-0 ${activeTheme.primaryText}`}>
+                <Sparkles className="w-4 h-4" />
+                {L.quickMarkLabel}
+              </span>
+              <div className="flex flex-1 flex-wrap gap-2">
+                <input
+                  type="date"
+                  value={quickMarkDate}
+                  onChange={(e) => setQuickMarkDate(e.target.value)}
+                  className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-800 dark:text-white outline-none"
+                />
+                <input
+                  type="text"
+                  value={quickMarkNote}
+                  onChange={(e) => setQuickMarkNote(e.target.value)}
+                  placeholder={L.quickNotePlaceholder}
+                  className="flex-1 min-w-[140px] px-3 py-1.5 rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-slate-900 text-xs text-slate-800 dark:text-white outline-none"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="p-4 sm:p-5">
             {centerStudents.length === 0 ? (
-              <div className="text-center py-20 flex flex-col items-center">
-                <span className="text-5xl mb-4 opacity-30">📭</span>
-                <p className={`font-bold ${textMuted}`}>මෙම වර්ෂයට සහ මධ්‍යස්ථානයට අදාළව සිසුන් ලියාපදිංචි වී නොමැත.</p>
+              <div className="py-16 text-center text-slate-400">
+                <Users className="w-10 h-10 mx-auto mb-3 opacity-40" />
+                <p className="text-sm font-semibold">{L.noCenterStudents}</p>
               </div>
             ) : (
-              <div className="flex flex-col">
-                <h3 className={`text-lg md:text-xl font-extrabold mb-4 flex items-center gap-2 ${isDarkMode ? 'text-teal-400' : 'text-teal-700'}`}>
-                  <span className="bg-teal-500 w-2 h-6 rounded-full inline-block"></span>
-                  {selectedYearView} - {activeCenter} සිසුන් 
-                  <span className={`text-xs px-2 py-0.5 rounded-md font-bold ml-2 ${isDarkMode ? 'bg-slate-800 text-slate-400' : 'bg-gray-100 text-gray-500'}`}>{centerStudents.length} Students</span>
-                </h3>
-                
-                <div className={`overflow-x-auto custom-scrollbar border rounded-xl ${isDarkMode ? 'border-slate-800' : 'border-gray-200'}`}>
-                  <table className="w-full text-left border-collapse whitespace-nowrap">
-                    <thead>
-                      <tr className={`${tableHeadBg} text-xs uppercase tracking-wider`}>
-                        <th className={`p-4 font-black border-r sticky left-0 z-20 min-w-[200px] shadow-[2px_0_5px_-2px_rgba(0,0,0,0.1)] ${tableHeadBg}`}>සිසුවාගේ නම</th>
-                        
-                        <th className={`p-3 text-center border-r min-w-[120px] shadow-inner ${isDarkMode ? 'bg-teal-900/30 border-teal-800/50' : 'bg-teal-50 border-teal-100'}`}>
-                          <div className={`text-lg font-black ${isDarkMode ? 'text-teal-400' : 'text-teal-800'}`}>{quickMarkDate.split('-')[2]} <span className="text-xs font-normal">({quickMarkDate.split('-')[1]})</span></div>
-                          <div className={`text-[10px] font-bold mt-1 px-1 rounded truncate max-w-[100px] mx-auto border ${isDarkMode ? 'bg-slate-900 text-teal-400 border-teal-900/50' : 'bg-white text-teal-600 border-teal-100'}`} title={quickMarkNote || 'අලුත් දිනය'}>
-                            {quickMarkNote || 'New Day'}
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-bold text-slate-800 dark:text-slate-100 inline-flex items-center gap-1.5">
+                    <MapPin className="w-3.5 h-3.5 text-slate-400" />
+                    {selectedYearView} · {activeCenter}
+                  </span>
+                  <span className="text-slate-500 dark:text-slate-400 font-semibold">
+                    {centerStudents.length} {L.studentsCount}
+                  </span>
+                </div>
+
+                <div className="overflow-auto max-h-[60dvh] custom-scrollbar rounded-xl border border-slate-200 dark:border-white/10">
+                  <table className="w-full text-left border-collapse whitespace-nowrap text-sm">
+                    <thead className="sticky top-0 z-20 bg-slate-100 dark:bg-slate-800 text-[11px] uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                      <tr>
+                        <th className="p-3.5 font-bold border-r border-slate-200 dark:border-white/10 sticky left-0 z-30 bg-slate-100 dark:bg-slate-800 min-w-[200px]">
+                          {L.studentLabel}
+                        </th>
+                        <th className={`p-3 text-center border-r border-slate-200 dark:border-white/10 min-w-[115px] ${activeTheme.primarySoftBg}`}>
+                          <div className={`text-base font-extrabold ${activeTheme.primaryText}`}>
+                            {quickMarkDate.split('-')[2]}{' '}
+                            <span className="text-[11px] font-medium">({quickMarkDate.split('-')[1]})</span>
+                          </div>
+                          <div className="text-[10px] font-semibold text-slate-600 dark:text-slate-300 truncate max-w-[100px] mx-auto mt-0.5">
+                            {quickMarkNote || 'Quick Mark'}
                           </div>
                         </th>
-
                         {uniqueDates.map((date) => {
                           const day = date.split('-')[2];
-                          const note = dateNotes[date]; 
+                          const note = dateNotes[date];
                           return (
-                            <th key={date} className={`p-3 text-center border-r min-w-[90px] ${isDarkMode ? 'border-slate-700' : 'border-slate-200'}`}>
-                              <div className="text-lg font-black">{day}</div>
-                              {note ? (
-                                <div className={`text-[10px] font-bold mt-1 px-1 rounded truncate max-w-[80px] mx-auto border ${isDarkMode ? 'bg-purple-900/30 text-purple-400 border-purple-800' : 'bg-purple-50 text-purple-600 border-purple-100'}`} title={note}>
-                                  {note}
-                                </div>
-                              ) : (
-                                <div className="text-[10px] opacity-30 mt-1">-</div>
-                              )}
+                            <th key={date} className="p-3 text-center border-r border-slate-200 dark:border-white/10 min-w-[82px]">
+                              <div className="text-base font-extrabold text-slate-800 dark:text-slate-100">{day}</div>
+                              <div className="text-[10px] font-medium text-slate-500 dark:text-slate-400 truncate max-w-[72px] mx-auto mt-0.5" title={note || ''}>
+                                {note || '-'}
+                              </div>
                             </th>
                           );
                         })}
                       </tr>
                     </thead>
-                    <tbody>
+                    <tbody className="divide-y divide-slate-100 dark:divide-white/5">
                       {centerStudents.map((student) => (
-                        <tr key={student.email} className={`border-b transition-colors ${tableRowHover} ${isDarkMode ? 'border-slate-800' : 'border-gray-100'}`}>
-                          
-                          <td className={`p-4 font-bold border-r sticky left-0 z-10 shadow-[2px_0_5px_-2px_rgba(0,0,0,0.1)] ${stickyColBg}`}>
-                              <div className="flex flex-col">
-                                <span className={isDarkMode ? 'text-slate-200' : 'text-slate-800'}>{student.name}</span>
-                                <span className={`text-[10px] font-normal ${isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}>{student.email.split('@')[0]}</span>
-                              </div>
+                        <tr key={student.email} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition">
+                          <td className="p-3.5 border-r border-slate-200 dark:border-white/10 sticky left-0 z-10 bg-white dark:bg-slate-900">
+                            <p className="font-semibold text-slate-900 dark:text-white leading-tight">{student.name}</p>
+                            <p className="text-[11px] font-mono text-slate-400 mt-0.5">
+                              {student.studentId ? `#${student.studentId} · ` : ''}{student.email}
+                            </p>
                           </td>
 
-                          <td className={`p-2 text-center border-r group ${isDarkMode ? 'bg-teal-900/10 border-teal-800/30' : 'bg-teal-50/30 border-teal-100'}`}>
-                              <div className="flex justify-center gap-2 opacity-30 group-hover:opacity-100 transition-opacity">
-                                <button onClick={() => handleQuickMark(student.email, 'Present')} className={`w-8 h-8 rounded-full border font-bold transition shadow-sm ${isDarkMode ? 'bg-slate-800 border-green-900/50 text-green-500 hover:bg-green-600 hover:text-white' : 'bg-white border-green-200 text-green-600 hover:bg-green-500 hover:text-white'}`} title="Present">✔</button>
-                                <button onClick={() => handleQuickMark(student.email, 'Absent')} className={`w-8 h-8 rounded-full border font-bold transition shadow-sm ${isDarkMode ? 'bg-slate-800 border-red-900/50 text-red-500 hover:bg-red-600 hover:text-white' : 'bg-white border-red-200 text-red-600 hover:bg-red-500 hover:text-white'}`} title="Absent">✖</button>
-                              </div>
+                          <td className={`p-2 text-center border-r border-slate-200 dark:border-white/10 ${activeTheme.primarySoftBg}`}>
+                            <div className="flex justify-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => handleQuickMark(student.email, 'Present')}
+                                title="Mark Present"
+                                className="w-8 h-8 rounded-lg bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-500/40 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-600 hover:text-white transition flex items-center justify-center"
+                              >
+                                <Check className="w-4 h-4" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleQuickMark(student.email, 'Absent')}
+                                title="Mark Absent"
+                                className="w-8 h-8 rounded-lg bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-500/40 text-rose-600 dark:text-rose-400 hover:bg-rose-600 hover:text-white transition flex items-center justify-center"
+                              >
+                                <X className="w-4 h-4" />
+                              </button>
+                            </div>
                           </td>
 
                           {uniqueDates.map((date) => {
-                            const cell = attendanceMap[student.email] && attendanceMap[student.email][date];
+                            const cell = attendanceMap[student.email]?.[date];
                             return (
-                              <td key={date} className={`p-2 text-center border-r group relative ${isDarkMode ? 'border-slate-800' : 'border-slate-100'}`}>
+                              <td key={date} className="p-2 text-center border-r border-slate-100 dark:border-white/5 group relative">
                                 {cell ? (
-                                  <div className="flex flex-col items-center justify-center h-full">
-                                    <span className={`w-8 h-8 flex items-center justify-center rounded-full font-bold shadow-sm ${cell.status === 'Present' ? (isDarkMode ? 'bg-green-500/20 text-green-400' : 'bg-green-100 text-green-700') : (isDarkMode ? 'bg-red-500/20 text-red-400' : 'bg-red-100 text-red-700')}`}>
-                                      {cell.status === 'Present' ? '✔' : '✖'}
+                                  <div className="flex items-center justify-center">
+                                    <span
+                                      className={`w-7 h-7 rounded-lg flex items-center justify-center ${
+                                        cell.status === 'Present'
+                                          ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                          : 'bg-rose-50 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400'
+                                      }`}
+                                    >
+                                      {cell.status === 'Present' ? <Check className="w-4 h-4" /> : <X className="w-4 h-4" />}
                                     </span>
-                                    <button onClick={() => handleDelete(cell.id)} className={`opacity-0 group-hover:opacity-100 absolute top-0 right-0 p-1 text-red-500 hover:text-red-400 transition rounded-full shadow-md transform translate-x-1 -translate-y-1 ${isDarkMode ? 'bg-slate-700' : 'bg-white'}`} title="මකන්න">
-                                      🗑️
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDelete(cell.id)}
+                                      title={L.deleteBtn}
+                                      className="opacity-0 group-hover:opacity-100 absolute top-1 right-1 p-1 rounded-md bg-white dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-rose-500 shadow-sm transition"
+                                    >
+                                      <Trash2 className="w-3 h-3" />
                                     </button>
                                   </div>
                                 ) : (
-                                  <span className={`opacity-20 ${isDarkMode ? 'text-slate-600' : 'text-gray-300'}`}>-</span>
+                                  <span className="text-slate-300 dark:text-slate-700">—</span>
                                 )}
                               </td>
                             );
@@ -401,9 +659,8 @@ export default function AdminAttendancePage() {
               </div>
             )}
           </div>
-
-        </div>
-      </main>
+        </section>
+      </div>
     </div>
   );
 }

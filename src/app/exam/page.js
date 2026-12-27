@@ -1,73 +1,270 @@
 "use client";
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
+import {
+  Laptop,
+  Timer,
+  Rocket,
+  FileText,
+  ListChecks,
+  AlertTriangle,
+  Trophy,
+  CheckCircle2,
+  XCircle,
+  ArrowLeft,
+  ArrowRight,
+  Send,
+  Lock,
+  Inbox,
+  SearchCheck,
+} from 'lucide-react';
+import StudentShell, { useStudentUI } from '@/components/student/StudentShell';
+import { siteConfig, activeTheme } from '@/config/siteConfig';
 
-export default function ExamPage() {
+const EXAM_DURATION_SECONDS = 600; // 10 minutes
+
+const TEXT = {
+  si: {
+    pageTitle: 'Online විභාගය',
+    disabledTitle: 'Online විභාග පහසුකම දැනට අක්‍රිය කර ඇත.',
+    loading: 'විභාගය පූරණය වෙමින් පවතී...',
+    errLoad: 'ප්‍රශ්න ලබාගැනීමේදී දෝෂයක් මතු විය.',
+    errNetwork: 'තාක්ෂණික දෝෂයක් මතු විය. නැවත උත්සාහ කරන්න.',
+    errSubmit: 'පිළිතුරු පරීක්ෂා කිරීමේදී දෝෂයක් මතු විය.',
+    errSubmitConn: 'සම්බන්ධතා දෝෂයකි. කරුණාකර නැවත Submit කරන්න.',
+    noExamsTitle: 'දැනට Online විභාග කිසිවක් නොමැත.',
+    noExamsSub: 'පසුව නැවත පරීක්ෂා කරන්න.',
+    readyTitle: 'විභාගය සඳහා සූදානම්ද?',
+    selectPaper: 'ප්‍රශ්න පත්‍රය තෝරන්න:',
+    questionsUnit: 'ප්‍රශ්න',
+    paperLabel: 'ප්‍රශ්න පත්‍රය:',
+    countLabel: 'ප්‍රශ්න ගණන:',
+    timeLabel: 'ලබා දී ඇති කාලය:',
+    timeValue: 'විනාඩි 10 යි',
+    refreshWarn: 'විභාගය අතරතුර පිටුව Refresh කිරීමෙන් වළකින්න.',
+    startBtn: 'විභාගය ආරම්භ කරන්න',
+    finishedTitle: 'විභාගය අවසන්!',
+    savedDesc: 'ඔබේ පිළිතුරු පත්‍රය සාර්ථකව පරීක්ෂා කර ලකුණු සටහන් කරන ලදී.',
+    previewDesc: 'ඔබේ පිළිතුරු පත්‍රය පරීක්ෂා කරන ලදී. (Preview Mode — ලකුණු සුරැකී නැත.)',
+    scoreLabel: 'ලකුණු',
+    percentLabel: 'ප්‍රතිශතය',
+    viewProgressBtn: 'ප්‍රගති වාර්තාව බලන්න',
+    backToExamBtn: 'ආපසු විභාග තිරයට',
+    reviewTitle: 'පිළිතුරු සමාලෝචනය',
+    yourAnswer: 'ඔබේ පිළිතුර :',
+    unanswered: 'පිළිතුරු දී නැත',
+    correctAnswer: 'නිවැරදි පිළිතුර :',
+    questionPrefix: 'ප්‍රශ්නය',
+    prevBtn: 'පෙර ප්‍රශ්නය',
+    nextBtn: 'ඊළඟ ප්‍රශ්නය',
+    submitting: 'පරීක්ෂා කරමින්...',
+    submitBtn: 'පිළිතුරු යවන්න',
+    questionList: 'ප්‍රශ්න ලැයිස්තුව',
+    answered: 'පිළිතුරු දුන්',
+    notAnswered: 'පිළිතුරු නොදුන්',
+    submitNow: 'දැන්ම Submit කරන්න',
+  },
+  en: {
+    pageTitle: 'Online Exam',
+    disabledTitle: 'Online exams are currently disabled.',
+    loading: 'Loading exam...',
+    errLoad: 'Failed to load questions.',
+    errNetwork: 'A network error occurred. Please try again.',
+    errSubmit: 'Failed to grade your answers.',
+    errSubmitConn: 'Connection error. Please try submitting again.',
+    noExamsTitle: 'No Online Exams Available',
+    noExamsSub: 'Please check back later.',
+    readyTitle: 'Ready to Start the Exam?',
+    selectPaper: 'Select Question Paper:',
+    questionsUnit: 'Questions',
+    paperLabel: 'Question Paper:',
+    countLabel: 'Total Questions:',
+    timeLabel: 'Time Allowed:',
+    timeValue: '10 Minutes',
+    refreshWarn: 'Do not refresh or close this tab during the exam.',
+    startBtn: 'Start Exam',
+    finishedTitle: 'Exam Completed!',
+    savedDesc: 'Your answers have been graded and your score has been saved.',
+    previewDesc: 'Your answers have been graded. (Preview Mode — score not saved.)',
+    scoreLabel: 'Score',
+    percentLabel: 'Percentage',
+    viewProgressBtn: 'View Progress Report',
+    backToExamBtn: 'Back to Exam Menu',
+    reviewTitle: 'Answer Review',
+    yourAnswer: 'Your Answer:',
+    unanswered: 'Not Answered',
+    correctAnswer: 'Correct Answer:',
+    questionPrefix: 'Question',
+    prevBtn: 'Previous',
+    nextBtn: 'Next',
+    submitting: 'Grading...',
+    submitBtn: 'Submit Answers',
+    questionList: 'Question Navigator',
+    answered: 'Answered',
+    notAnswered: 'Unanswered',
+    submitNow: 'Submit Now',
+  },
+};
+
+function ExamPageContent() {
   const router = useRouter();
-  
-  // --- Sidebar States ---
-  const [isSidebarOpen, setIsSidebarOpen] = useState(false);
-  const [userName, setUserName] = useState('');
-  const [avatar, setAvatar] = useState(null);
-  const [userClasses, setUserClasses] = useState([]);
-  
-  // --- Exam States ---
-  const [questions, setQuestions] = useState([]); 
-  const [examLoading, setExamLoading] = useState(true); 
-  
-  const [examStarted, setExamStarted] = useState(false); 
+  const { user, lang } = useStudentUI();
+  const L = TEXT[lang === 'en' ? 'en' : 'si'];
+
+  const [authError, setAuthError] = useState('');
+  const [allQuestions, setAllQuestions] = useState([]);
+  const [selectedPaperName, setSelectedPaperName] = useState('');
+  const [examLoading, setExamLoading] = useState(true);
+
+  const [examStarted, setExamStarted] = useState(false);
   const [currentQuestion, setCurrentQuestion] = useState(0);
-  const [answers, setAnswers] = useState({}); 
-  const [timeLeft, setTimeLeft] = useState(600); // තත්පර 600 (විනාඩි 10)
+  const [answers, setAnswers] = useState({});
+  const [timeLeft, setTimeLeft] = useState(EXAM_DURATION_SECONDS);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState('');
   const [isSubmitted, setIsSubmitted] = useState(false);
-  const [score, setScore] = useState(0);
+  const [submitResult, setSubmitResult] = useState(null);
+
+  const answersRef = useRef({});
+  const submittingRef = useRef(false);
 
   useEffect(() => {
-    const storedUser = localStorage.getItem('user');
-    if (!storedUser) {
-      router.push('/');
-      return;
+    answersRef.current = answers;
+  }, [answers]);
+
+  const paperGroups = useMemo(() => {
+    const groups = new Map();
+    allQuestions.forEach((q) => {
+      const name = String(q.paperName || 'Online MCQ Exam').trim() || 'Online MCQ Exam';
+      if (!groups.has(name)) groups.set(name, []);
+      groups.get(name).push(q);
+    });
+    return Array.from(groups.entries()).map(([name, items]) => ({ name, items }));
+  }, [allQuestions]);
+
+  const activeQuestions = useMemo(() => {
+    if (!paperGroups.length) return [];
+    const found = paperGroups.find((g) => g.name === selectedPaperName);
+    return found ? found.items : paperGroups[0].items;
+  }, [paperGroups, selectedPaperName]);
+
+  const resultsByQuestionId = useMemo(() => {
+    const map = new Map();
+    if (Array.isArray(submitResult?.results)) {
+      submitResult.results.forEach((item) => {
+        map.set(String(item.questionId), item);
+      });
     }
+    return map;
+  }, [submitResult]);
 
-    const userObj = JSON.parse(storedUser);
-    setUserName(userObj.name);
-    
-    // 🔴 අත්‍යවශ්‍යයි: ළමයාගේ පන්ති වර්ග ලබා ගැනීම
-    setUserClasses(userObj.classTypes || ['Theory']);
+  useEffect(() => {
+    if (!user) return;
+    let cancelled = false;
 
-    const storedAvatar = localStorage.getItem('userAvatar');
-    if (storedAvatar) setAvatar(storedAvatar);
+    const loadQuestions = async () => {
+      if (!siteConfig.features?.enableOnlineExams) {
+        setExamLoading(false);
+        return;
+      }
 
-    // Database එකෙන් ප්‍රශ්න ගෙන ඒම
-    const fetchQuestions = async () => {
       try {
-        const res = await fetch('/api/questions', { cache: 'no-store' }); 
-        const data = await res.json();
-        
-        if (data.questions && data.questions.length > 0) {
-          setQuestions(data.questions);
+        const qRes = await fetch('/api/questions', { cache: 'no-store' });
+        if (qRes.status === 401) {
+          if (!cancelled) router.replace('/');
+          return;
+        }
+        const qData = await qRes.json().catch(() => ({}));
+        if (!qRes.ok) {
+          if (!cancelled) setAuthError(qData.message || L.errLoad);
+          return;
+        }
+
+        const loaded = Array.isArray(qData.questions) ? qData.questions : [];
+        if (!cancelled && loaded.length > 0) {
+          setAllQuestions(loaded);
+          const firstPaper = String(loaded[0].paperName || 'Online MCQ Exam').trim() || 'Online MCQ Exam';
+          setSelectedPaperName(firstPaper);
         }
       } catch (error) {
-        console.error("ප්‍රශ්න ගෙන ඒමේ දෝෂයක්:", error);
+        console.error('Exam load error:', error);
+        if (!cancelled) setAuthError(L.errNetwork);
       } finally {
-        setExamLoading(false);
+        if (!cancelled) setExamLoading(false);
       }
     };
 
-    fetchQuestions();
-  }, [router]);
+    loadQuestions();
+    return () => {
+      cancelled = true;
+    };
+  }, [user, router, L.errLoad, L.errNetwork]);
 
-  // Timer එක වැඩ කිරීම (විභාගය පටන් ගත්තට පස්සේ විතරයි වැඩ කරන්නේ)
+  // Warn before closing/refreshing during active exam
   useEffect(() => {
-    if (examLoading || questions.length === 0 || !examStarted) return; 
-    
-    if (isSubmitted || timeLeft <= 0) {
-      if (timeLeft <= 0 && !isSubmitted) handleSubmit(); 
+    if (!examStarted || isSubmitted) return;
+    const handleBeforeUnload = (e) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [examStarted, isSubmitted]);
+
+  const handleSubmit = useCallback(async () => {
+    if (submittingRef.current || isSubmitted || activeQuestions.length === 0) return;
+    submittingRef.current = true;
+    setIsSubmitting(true);
+    setSubmitError('');
+
+    const paperNameToSubmit =
+      selectedPaperName || String(activeQuestions[0]?.paperName || 'Online MCQ Exam').trim();
+
+    try {
+      const res = await fetch('/api/exam/submit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          paperName: paperNameToSubmit,
+          answers: answersRef.current,
+        }),
+      });
+
+      if (res.status === 401) {
+        router.replace('/');
+        return;
+      }
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.message || L.errSubmit);
+      }
+
+      setSubmitResult(data);
+      setIsSubmitted(true);
+    } catch (error) {
+      console.error('Exam submit error:', error);
+      setSubmitError(error.message || L.errSubmitConn);
+    } finally {
+      submittingRef.current = false;
+      setIsSubmitting(false);
+    }
+  }, [activeQuestions, isSubmitted, router, selectedPaperName, L.errSubmit, L.errSubmitConn]);
+
+  // Countdown Timer
+  useEffect(() => {
+    if (examLoading || activeQuestions.length === 0 || !examStarted || isSubmitted) return;
+
+    if (timeLeft <= 0) {
+      handleSubmit();
       return;
     }
-    const timerId = setInterval(() => setTimeLeft(prev => prev - 1), 1000);
+
+    const timerId = setInterval(() => {
+      setTimeLeft((prev) => Math.max(0, prev - 1));
+    }, 1000);
     return () => clearInterval(timerId);
-  }, [timeLeft, isSubmitted, examLoading, questions.length, examStarted]);
+  }, [timeLeft, isSubmitted, examLoading, activeQuestions.length, examStarted, handleSubmit]);
 
   const formatTime = (seconds) => {
     const m = Math.floor(seconds / 60);
@@ -75,328 +272,432 @@ export default function ExamPage() {
     return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
   };
 
+  const handleStartExam = () => {
+    setAnswers({});
+    answersRef.current = {};
+    setCurrentQuestion(0);
+    setTimeLeft(EXAM_DURATION_SECONDS);
+    setSubmitError('');
+    setSubmitResult(null);
+    setIsSubmitted(false);
+    setExamStarted(true);
+  };
+
   const handleSelectAnswer = (optionIndex) => {
-    setAnswers({
-      ...answers,
-      [questions[currentQuestion]._id]: optionIndex 
+    if (isSubmitted || isSubmitting || !activeQuestions[currentQuestion]) return;
+    const qId = String(activeQuestions[currentQuestion]._id);
+    setAnswers((prev) => {
+      const next = { ...prev, [qId]: optionIndex };
+      answersRef.current = next;
+      return next;
     });
   };
 
-  const handleLogout = (e) => {
-    e.preventDefault();
-    localStorage.removeItem('user');
-    router.push('/');
-  };
-
-  const handleSubmit = async () => {
-    let finalScore = 0;
-    questions.forEach(q => {
-      if (answers[q._id] === parseInt(q.correctAnswer)) finalScore += 1;
-    });
-    setScore(finalScore);
-    setIsSubmitted(true);
-
-    try {
-      const userStr = localStorage.getItem('user');
-      if (userStr) {
-        const userObj = JSON.parse(userStr);
-        const percentage = Math.round((finalScore / questions.length) * 100);
-        const paperName = questions[0]?.paperName || 'Online MCQ Exam';
-
-        await fetch('/api/marks', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            email: userObj.email,
-            paperName: paperName, 
-            score: percentage,
-            examType: 'Online' 
-          })
-        });
-      }
-    } catch (error) {
-      console.error("ලකුණු Save කිරීමේ දෝෂයක්:", error);
-    }
-  };
+  const percentage = submitResult?.percentage ?? 0;
+  const score = submitResult?.score ?? 0;
+  const totalQuestions = submitResult?.total ?? activeQuestions.length;
+  const cardBase = 'rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-white/10 shadow-sm';
 
   return (
-    <div className="bg-gray-50 font-sans text-gray-800 flex h-screen overflow-hidden">
-      
-      {/* Mobile Overlay */}
-      <div className={`fixed inset-0 bg-black/50 z-40 md:hidden ${isSidebarOpen ? 'block' : 'hidden'}`} onClick={() => setIsSidebarOpen(false)}></div>
+    <div className="space-y-6 animate-fade-in">
+      {/* Header + Live Timer */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white flex items-center gap-2.5">
+          <Laptop className={`w-6 h-6 ${activeTheme.primaryText}`} />
+          {L.pageTitle}
+        </h1>
 
-      {/* Sidebar Navigation */}
-      <aside className={`w-64 bg-purple-900 text-white flex flex-col fixed inset-y-0 left-0 z-50 transform ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full'} md:translate-x-0 md:static transition-transform duration-300 shadow-2xl`}>
-        <div onClick={() => router.push('/')} className="p-6 border-b border-purple-800 font-bold text-xl tracking-wider cursor-pointer hover:opacity-80 transition">
-          YCS<span className="text-purple-300">Physics</span>
+        {examStarted && !isSubmitted && activeQuestions.length > 0 && (
+          <div
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl font-mono text-lg font-extrabold border shadow-sm ${
+              timeLeft < 60
+                ? 'bg-rose-50 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-200 dark:border-rose-500/30 animate-pulse'
+                : 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white border-slate-200 dark:border-white/10'
+            }`}
+          >
+            <Timer className="w-5 h-5" />
+            {formatTime(timeLeft)}
+          </div>
+        )}
+      </div>
+
+      {/* Main Body */}
+      {!siteConfig.features?.enableOnlineExams ? (
+        <div className={`${cardBase} p-14 text-center`}>
+          <Lock className="w-12 h-12 mx-auto mb-3 text-slate-300 dark:text-slate-700" />
+          <h2 className="text-lg font-bold text-slate-800 dark:text-white">{L.disabledTitle}</h2>
         </div>
-       <nav className="flex-1 p-4 space-y-2 overflow-y-auto custom-scrollbar">
-          <a href="#" onClick={(e) => { e.preventDefault(); router.push('/dashboard'); }} className="flex items-center space-x-3 hover:bg-purple-800 px-4 py-3 rounded-lg transition">
-            <span className="text-xl">🏠</span><span className="font-medium">මුල් තිරය</span>
-          </a>
-          
-          {(userClasses.includes('Theory') || userClasses.includes('Revision')) && (
-            <a href="#" onClick={(e) => { e.preventDefault(); router.push('/videos'); }} className="flex items-center space-x-3 hover:bg-purple-800 px-4 py-3 rounded-lg transition">
-              <span className="text-xl">📺</span><span className="font-medium">වීඩියෝ පාඩම්</span>
-            </a>
+      ) : examLoading ? (
+        <div className={`${cardBase} p-16 text-center flex flex-col items-center`}>
+          <div
+            className="w-10 h-10 border-4 border-slate-200 dark:border-slate-700 rounded-full animate-spin mb-4"
+            style={{ borderTopColor: activeTheme.accentHex }}
+          />
+          <p className="text-sm font-semibold text-slate-500 dark:text-slate-400">{L.loading}</p>
+        </div>
+      ) : authError ? (
+        <div className="rounded-2xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 p-8 text-center max-w-xl mx-auto">
+          <p className="font-bold text-sm">{authError}</p>
+        </div>
+      ) : activeQuestions.length === 0 ? (
+        <div className={`${cardBase} p-14 text-center`}>
+          <Inbox className="w-12 h-12 mx-auto mb-3 text-slate-300 dark:text-slate-700" />
+          <h2 className="text-lg font-bold text-slate-800 dark:text-white">{L.noExamsTitle}</h2>
+          <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">{L.noExamsSub}</p>
+        </div>
+      ) : !examStarted ? (
+        /* Start Screen */
+        <div className={`${cardBase} p-6 sm:p-10 text-center max-w-2xl mx-auto`}>
+          <div className={`w-14 h-14 mx-auto rounded-2xl flex items-center justify-center mb-4 ${activeTheme.primarySoftBg} ${activeTheme.primaryText}`}>
+            <Rocket className="w-7 h-7" />
+          </div>
+          <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white mb-6">
+            {L.readyTitle}
+          </h2>
+
+          {paperGroups.length > 1 && (
+            <div className="mb-6 text-left">
+              <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-2">
+                {L.selectPaper}
+              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {paperGroups.map((group) => {
+                  const isSelected = selectedPaperName === group.name;
+                  return (
+                    <button
+                      key={group.name}
+                      type="button"
+                      onClick={() => setSelectedPaperName(group.name)}
+                      className={`p-3.5 rounded-xl border-2 text-left transition ${
+                        isSelected
+                          ? `${activeTheme.activeNav} border-transparent`
+                          : 'bg-slate-50 dark:bg-slate-800/60 text-slate-800 dark:text-slate-100 border-slate-200 dark:border-white/10 hover:border-slate-400'
+                      }`}
+                    >
+                      <p className="font-bold text-sm truncate">{group.name}</p>
+                      <p className={`text-xs mt-0.5 ${isSelected ? 'text-white/80' : 'text-slate-500 dark:text-slate-400'}`}>
+                        {group.items.length} {L.questionsUnit}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           )}
 
-          <a href="#" onClick={(e) => { e.preventDefault(); router.push('/exam'); }} className="flex items-center space-x-3 bg-purple-800 px-4 py-3 rounded-lg transition shadow-inner border border-purple-800/30">
-            <span className="text-xl">💻</span><span className="font-bold text-white">Online විභාග</span>
-          </a>
-          
-          <a href="#" onClick={(e) => { e.preventDefault(); router.push('/tutes'); }} className="flex items-center space-x-3 hover:bg-purple-800 px-4 py-3 rounded-lg transition">
-            <span className="text-xl">📚</span><span className="font-medium">නිබන්ධන</span>
-          </a>
+          <div className="bg-slate-50 dark:bg-slate-800/50 p-5 rounded-2xl text-left mb-7 border border-slate-200/80 dark:border-white/10">
+            <ul className="space-y-3 text-sm text-slate-700 dark:text-slate-200 font-medium">
+              <li className="flex items-center gap-2.5">
+                <FileText className={`w-4 h-4 shrink-0 ${activeTheme.primaryText}`} />
+                {L.paperLabel} <strong className="text-slate-900 dark:text-white">{selectedPaperName}</strong>
+              </li>
+              <li className="flex items-center gap-2.5">
+                <ListChecks className={`w-4 h-4 shrink-0 ${activeTheme.primaryText}`} />
+                {L.countLabel} <strong className="text-slate-900 dark:text-white">{activeQuestions.length}</strong>
+              </li>
+              <li className="flex items-center gap-2.5">
+                <Timer className={`w-4 h-4 shrink-0 ${activeTheme.primaryText}`} />
+                {L.timeLabel} <strong className="text-slate-900 dark:text-white">{L.timeValue}</strong>
+              </li>
+              <li className="flex items-center gap-2.5 text-amber-700 dark:text-amber-300">
+                <AlertTriangle className="w-4 h-4 shrink-0 text-amber-500" />
+                {L.refreshWarn}
+              </li>
+            </ul>
+          </div>
 
-          {/* 🔴 Paper Discussions සහ Marking Schemes හැමෝටම පේන විදිහට හැදුවා */}
-          <a href="#" onClick={(e) => { e.preventDefault(); router.push('/paper-discussion'); }} className="flex items-center space-x-3 hover:bg-purple-800 px-4 py-3 rounded-lg transition">
-            <span className="text-xl">📝</span><span className="font-medium">Paper Discussions</span>
-          </a>
-          <a href="#" onClick={(e) => { e.preventDefault(); router.push('/marking'); }} className="flex items-center space-x-3 hover:bg-purple-800 px-4 py-3 rounded-lg transition">
-            <span className="text-xl">✅</span><span className="font-medium">Marking Schemes</span>
-          </a>
-
-          <a href="#" onClick={(e) => { e.preventDefault(); router.push('/dashboard/marks'); }} className="flex items-center space-x-3 hover:bg-purple-800 px-4 py-3 rounded-lg transition">
-            <span className="text-xl">📊</span><span className="font-medium">ප්‍රගති වාර්තාව</span>
-          </a>
-          
-          <div className="pt-4 border-t border-purple-800/50 mt-4 mb-2"></div>
-          <a href="#" onClick={(e) => { e.preventDefault(); router.push('/settings'); }} className="flex items-center space-x-3 hover:bg-purple-800 px-4 py-3 rounded-lg transition">
-            <span className="text-xl">⚙️</span><span className="font-medium">සැකසුම්</span>
-          </a>
-        </nav>
-        <div className="p-4 border-t border-purple-800">
-          <button onClick={handleLogout} className="w-full flex items-center space-x-3 hover:bg-red-500/20 p-3 rounded-lg transition text-purple-200 hover:text-red-400">
-            <div className="w-8 h-8 rounded-full bg-purple-800 flex items-center justify-center text-white font-bold text-sm">
-              {userName.charAt(0)}
-            </div>
-            <span className="font-bold">Logout</span>
+          <button
+            type="button"
+            onClick={handleStartExam}
+            className={`text-white font-bold text-base px-9 py-3.5 rounded-2xl shadow-lg transition hover:opacity-95 w-full sm:w-auto ${activeTheme.primaryBg}`}
+          >
+            {L.startBtn}
           </button>
         </div>
-      </aside>
-
-      {/* Main Content Area */}
-      <main className="flex-1 flex flex-col h-screen overflow-y-auto relative">
-        
-        {/* Header */}
-        <header className="bg-white shadow-sm p-4 flex justify-between items-center sticky top-0 z-30 border-b border-gray-200">
-          <div className="flex items-center gap-4">
-            <button onClick={() => setIsSidebarOpen(true)} className="md:hidden p-2 text-slate-600 hover:bg-slate-100 rounded-lg transition">
-              <span className="text-2xl font-bold">☰</span>
-            </button>
-            <h1 className="text-xl font-extrabold text-purple-900 flex items-center gap-2">
-              <span className="text-2xl hidden sm:block">💻</span> Online විභාගය
-            </h1>
-          </div>
-          
-          {/* විභාගය පටන් ගත්තට පස්සේ විතරක් Timer එක පෙන්වයි */}
-          {(examStarted && !isSubmitted && questions.length > 0) && (
-             <div className={`flex items-center gap-2 px-4 py-2 rounded-lg font-mono text-lg sm:text-xl font-bold shadow-sm ${timeLeft < 60 ? 'bg-red-100 text-red-600 animate-pulse' : 'bg-purple-50 text-purple-700'}`}>
-              <span>⏱️</span> {formatTime(timeLeft)}
-             </div>
-          )}
-        </header>
-
-        {/* Content */}
-        <div className="p-4 md:p-8 pb-20 max-w-6xl mx-auto w-full">
-          
-          {examLoading ? (
-             <div className="text-center mt-20 text-slate-500 font-bold text-lg animate-pulse flex flex-col items-center">
-               <div className="w-12 h-12 border-4 border-purple-100 border-t-purple-600 rounded-full animate-spin mb-4"></div>
-               විභාගය පූරණය වෙමින් පවතී... ⏳
-             </div>
-          ) : questions.length === 0 ? (
-            <div className="bg-white p-12 rounded-3xl shadow-sm border border-slate-100 text-center mt-10">
-              <span className="text-6xl block mb-4 opacity-50">📭</span>
-              <h2 className="text-xl font-bold text-slate-700">දැනට Online විභාග කිසිවක් නොමැත.</h2>
-              <p className="text-slate-500 mt-2">පසුව නැවත පරීක්ෂා කරන්න.</p>
+      ) : isSubmitted ? (
+        /* Result + Review Screen */
+        <div className="space-y-6 max-w-4xl mx-auto">
+          <div className={`${cardBase} p-6 sm:p-9 text-center border-t-4 border-t-emerald-500`}>
+            <div className="w-14 h-14 mx-auto rounded-2xl bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mb-3">
+              <Trophy className="w-7 h-7" />
             </div>
-          ) : !examStarted ? (
+            <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white mb-1.5">
+              {L.finishedTitle}
+            </h2>
+            <p className="text-sm text-slate-500 dark:text-slate-400 mb-6">
+              {submitResult?.saved ? L.savedDesc : L.previewDesc}
+            </p>
 
-            /* --- විභාගය ආරම්භ කිරීමට පෙර තිරය (Start Screen) --- */
-            <div className="bg-white p-10 md:p-14 rounded-3xl shadow-lg border border-slate-100 text-center mt-10 max-w-2xl mx-auto animate-fade-in">
-              <span className="text-7xl block mb-6">🚀</span>
-              <h2 className="text-2xl md:text-3xl font-extrabold text-gray-800 mb-6">විභාගය සඳහා සූදානම්ද?</h2>
-              
-              <div className="bg-purple-50 p-6 rounded-2xl text-left mb-8 border border-purple-100 inline-block w-full">
-                <ul className="space-y-4 text-gray-700 font-medium">
-                  <li className="flex items-center gap-3"><span className="text-purple-600 text-xl">📝</span> ප්‍රශ්න ගණන: <span className="font-bold text-purple-900">{questions.length}</span></li>
-                  <li className="flex items-center gap-3"><span className="text-purple-600 text-xl">⏱️</span> ලබා දී ඇති කාලය: <span className="font-bold text-purple-900">විනාඩි 10 යි</span></li>
-                  <li className="flex items-center gap-3"><span className="text-amber-500 text-xl">⚠️</span> විභාගය අතරතුර පිටුව Refresh කිරීමෙන් වළකින්න.</li>
-                </ul>
+            <div className="flex flex-wrap justify-center gap-4 mb-7">
+              <div className="bg-slate-50 dark:bg-slate-800/60 p-5 rounded-2xl w-40 border border-slate-200 dark:border-white/10">
+                <p className="text-xs text-slate-500 dark:text-slate-400 font-bold mb-1">{L.scoreLabel}</p>
+                <p className="text-3xl font-black text-slate-900 dark:text-white">
+                  {score}/{totalQuestions}
+                </p>
               </div>
-
-              <button 
-                onClick={() => setExamStarted(true)} 
-                className="bg-purple-600 text-white font-bold text-lg px-10 py-4 rounded-full shadow-lg hover:bg-purple-700 transition transform hover:scale-105 w-full sm:w-auto"
+              <div
+                className={`p-5 rounded-2xl w-40 border ${
+                  percentage >= 50
+                    ? 'bg-emerald-50 dark:bg-emerald-500/15 border-emerald-200 dark:border-emerald-500/30'
+                    : 'bg-rose-50 dark:bg-rose-500/15 border-rose-200 dark:border-rose-500/30'
+                }`}
               >
-                විභාගය ආරම්භ කරන්න
+                <p className={`text-xs font-bold mb-1 ${percentage >= 50 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
+                  {L.percentLabel}
+                </p>
+                <p className={`text-3xl font-black ${percentage >= 50 ? 'text-emerald-700 dark:text-emerald-300' : 'text-rose-700 dark:text-rose-300'}`}>
+                  {percentage}%
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap justify-center gap-3">
+              {siteConfig.features?.enableMarks && (
+                <button
+                  type="button"
+                  onClick={() => router.push('/dashboard/marks')}
+                  className={`text-white px-6 py-2.5 rounded-xl text-sm font-bold shadow-sm transition ${activeTheme.primaryBg}`}
+                >
+                  {L.viewProgressBtn}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setExamStarted(false);
+                  setIsSubmitted(false);
+                  setSubmitResult(null);
+                  setAnswers({});
+                  answersRef.current = {};
+                  setTimeLeft(EXAM_DURATION_SECONDS);
+                }}
+                className="px-6 py-2.5 rounded-xl text-sm font-bold border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition"
+              >
+                {L.backToExamBtn}
               </button>
             </div>
+          </div>
 
-          ) : isSubmitted ? (
+          {/* Review Section */}
+          <div className={`${cardBase} p-5 sm:p-7`}>
+            <h3 className="text-lg font-extrabold text-slate-900 dark:text-white mb-5 pb-3 border-b border-slate-200/80 dark:border-white/10 flex items-center gap-2">
+              <SearchCheck className={`w-5 h-5 ${activeTheme.primaryText}`} />
+              {L.reviewTitle}
+            </h3>
 
-             /* --- ප්‍රතිඵල පෙන්වන තිරය (Result Screen) --- */
-            <div className="flex flex-col items-center animate-fade-in">
-              <div className="bg-white p-10 rounded-3xl shadow-lg max-w-4xl w-full text-center border-t-8 border-green-500 mb-8">
-                <div className="text-6xl mb-4">🏆</div>
-                <h2 className="text-3xl font-bold text-gray-800 mb-2">විභාගය අවසන්!</h2>
-                <p className="text-gray-500 mb-8">ඔබේ පිළිතුරු පත්‍රය සාර්ථකව පරීක්ෂා කරන ලදී.</p>
-                
-                <div className="flex flex-wrap justify-center gap-6 mb-8">
-                  <div className="bg-purple-50 p-6 rounded-2xl w-40 border border-purple-100">
-                    <p className="text-sm text-purple-600 font-bold mb-1">ලකුණු</p>
-                    <p className="text-4xl font-bold text-purple-900">{score}/{questions.length}</p>
-                  </div>
-                  <div className={`p-6 rounded-2xl w-40 border ${(Math.round((score / questions.length) * 100)) >= 50 ? 'bg-green-50 border-green-100' : 'bg-red-50 border-red-100'}`}>
-                    <p className={`text-sm font-bold mb-1 ${(Math.round((score / questions.length) * 100)) >= 50 ? 'text-green-600' : 'text-red-600'}`}>ප්‍රතිශතය</p>
-                    <p className={`text-4xl font-bold ${(Math.round((score / questions.length) * 100)) >= 50 ? 'text-green-600' : 'text-red-600'}`}>{(Math.round((score / questions.length) * 100))}%</p>
-                  </div>
-                </div>
-                <button onClick={() => router.push('/dashboard/marks')} className="bg-purple-600 text-white px-8 py-3 rounded-xl font-bold hover:bg-purple-700 shadow-md transition">
-                  ප්‍රගති වාර්තාව බලන්න
-                </button>
-              </div>
+            <div className="space-y-4">
+              {activeQuestions.map((q, index) => {
+                const graded = resultsByQuestionId.get(String(q._id));
+                const userAnswerIndex = graded ? graded.userAnswer : answers[q._id] ?? null;
+                const correctAnswerIndex = graded ? graded.correctAnswer : null;
+                const isUnanswered = graded ? graded.isUnanswered : userAnswerIndex === null;
+                const isCorrect = graded ? graded.isCorrect : false;
 
-              {/* Review Section */}
-              <div className="bg-white p-8 rounded-3xl shadow-lg max-w-4xl w-full">
-                <h2 className="text-2xl font-bold text-gray-800 mb-6 flex items-center border-b pb-4">
-                  <span className="mr-3 text-3xl">🔍</span> පිළිතුරු සමාලෝචනය
-                </h2>
-                <div className="space-y-6">
-                  {questions.map((q, index) => {
-                    const userAnswerIndex = answers[q._id];
-                    const isCorrect = userAnswerIndex === parseInt(q.correctAnswer);
-                    const isUnanswered = userAnswerIndex === undefined;
-
-                    return (
-                      <div key={q._id} className={`p-6 rounded-2xl border-2 transition-all ${isCorrect ? 'border-green-200 bg-green-50' : isUnanswered ? 'border-gray-200 bg-gray-50' : 'border-red-200 bg-red-50'}`}>
-                        <h3 className="font-bold text-gray-800 text-lg mb-4 leading-relaxed">
-                          {index + 1}. {q.text}
-                        </h3>
-                        <div className="space-y-3">
-                          <div className="flex items-start md:items-center gap-3 flex-col md:flex-row">
-                            <span className="text-sm font-bold text-gray-500 w-32 shrink-0">ඔබේ පිළිතුර :</span>
-                            {isUnanswered ? (
-                              <span className="text-gray-500 font-bold bg-white px-4 py-2 rounded-lg border border-gray-300 shadow-sm">⚠️ පිළිතුරු දී නැත</span>
-                            ) : (
-                              <span className={`font-bold px-4 py-2 rounded-lg shadow-sm ${isCorrect ? 'bg-green-500 text-white' : 'bg-red-500 text-white'}`}>
-                                {isCorrect ? '✅' : '❌'} {q.options[userAnswerIndex]}
-                              </span>
-                            )}
-                          </div>
-                          {!isCorrect && (
-                            <div className="flex items-start md:items-center gap-3 flex-col md:flex-row mt-2">
-                              <span className="text-sm font-bold text-gray-500 w-32 shrink-0">නිවැරදි පිළිතුර :</span>
-                              <span className="font-bold px-4 py-2 rounded-lg bg-green-100 text-green-800 border border-green-300 shadow-sm">
-                                ✅ {q.options[parseInt(q.correctAnswer)]}
-                              </span>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-
-          ) : (
-
-            /* --- විභාගය කරන තිරය (Exam Interface) --- */
-            <div className="grid grid-cols-1 lg:grid-cols-4 gap-6 animate-fade-in">
-              <div className="lg:col-span-3 flex flex-col h-full">
-                <div className="bg-white rounded-3xl shadow-sm border border-gray-200 p-6 md:p-10 flex-1">
-                  <div className="flex justify-between items-center mb-6 border-b pb-4">
-                    <span className="bg-purple-100 text-purple-700 font-bold px-4 py-1.5 rounded-full text-sm">
-                      ප්‍රශ්නය {currentQuestion + 1} / {questions.length}
-                    </span>
-                  </div>
-                  
-                  <h2 className="text-xl md:text-2xl font-bold text-gray-800 mb-8 leading-relaxed">
-                    {currentQuestion + 1}. {questions[currentQuestion].text}
-                  </h2>
-
-                  <div className="space-y-3">
-                    {questions[currentQuestion].options.map((option, index) => {
-                      const isSelected = answers[questions[currentQuestion]._id] === index;
-                      return (
-                        <div 
-                          key={index} 
-                          onClick={() => handleSelectAnswer(index)}
-                          className={`p-4 rounded-2xl border-2 cursor-pointer transition flex items-center gap-4 ${isSelected ? 'border-purple-500 bg-purple-50 shadow-md' : 'border-gray-100 hover:border-purple-300 hover:bg-gray-50'}`}
-                        >
-                          <div className={`w-8 h-8 rounded-full flex items-center justify-center font-bold border-2 transition-colors ${isSelected ? 'bg-purple-500 text-white border-purple-500' : 'border-gray-300 text-gray-500'}`}>
-                            {index + 1}
-                          </div>
-                          <span className={`text-lg ${isSelected ? 'text-purple-900 font-bold' : 'text-gray-700 font-medium'}`}>{option}</span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div className="flex justify-between items-center mt-6">
-                  <button 
-                    onClick={() => setCurrentQuestion(prev => Math.max(0, prev - 1))}
-                    disabled={currentQuestion === 0}
-                    className={`px-6 py-3 rounded-xl font-bold transition shadow-sm ${currentQuestion === 0 ? 'bg-gray-200 text-gray-400 cursor-not-allowed' : 'bg-white text-gray-700 border border-gray-300 hover:bg-gray-50'}`}
+                return (
+                  <div
+                    key={q._id}
+                    className={`p-4 sm:p-5 rounded-2xl border ${
+                      isCorrect
+                        ? 'border-emerald-200 dark:border-emerald-500/30 bg-emerald-50/60 dark:bg-emerald-500/10'
+                        : isUnanswered
+                        ? 'border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-slate-800/40'
+                        : 'border-rose-200 dark:border-rose-500/30 bg-rose-50/60 dark:bg-rose-500/10'
+                    }`}
                   >
-                    ← පෙර ප්‍රශ්නය
-                  </button>
-                  
-                  {currentQuestion === questions.length - 1 ? (
-                    <button onClick={handleSubmit} className="px-8 py-3 rounded-xl font-bold bg-green-500 hover:bg-green-600 text-white shadow-md transition transform hover:-translate-y-0.5">
-                      පිළිතුරු යවන්න
-                    </button>
-                  ) : (
-                    <button 
-                      onClick={() => setCurrentQuestion(prev => Math.min(questions.length - 1, prev + 1))}
-                      className="px-6 py-3 rounded-xl font-bold bg-purple-600 hover:bg-purple-700 text-white shadow-md transition"
-                    >
-                      ඊළඟ ප්‍රශ්නය →
-                    </button>
-                  )}
-                </div>
+                    <h4 className="font-bold text-slate-900 dark:text-white text-sm sm:text-base mb-3 leading-relaxed">
+                      {index + 1}. {q.text}
+                    </h4>
+                    <div className="space-y-2 text-xs sm:text-sm">
+                      <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                        <span className="font-semibold text-slate-500 dark:text-slate-400 w-32 shrink-0">
+                          {L.yourAnswer}
+                        </span>
+                        {isUnanswered ? (
+                          <span className="inline-flex items-center gap-1.5 font-bold px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-white/15 text-slate-600 dark:text-slate-300 w-fit">
+                            <AlertTriangle className="w-3.5 h-3.5 text-amber-500" /> {L.unanswered}
+                          </span>
+                        ) : (
+                          <span
+                            className={`inline-flex items-center gap-1.5 font-bold px-3 py-1.5 rounded-lg text-white w-fit ${
+                              isCorrect ? 'bg-emerald-600' : 'bg-rose-600'
+                            }`}
+                          >
+                            {isCorrect ? <CheckCircle2 className="w-3.5 h-3.5" /> : <XCircle className="w-3.5 h-3.5" />}
+                            {q.options?.[userAnswerIndex] ?? ''}
+                          </span>
+                        )}
+                      </div>
+
+                      {!isCorrect && correctAnswerIndex !== null && q.options?.[correctAnswerIndex] !== undefined && (
+                        <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                          <span className="font-semibold text-slate-500 dark:text-slate-400 w-32 shrink-0">
+                            {L.correctAnswer}
+                          </span>
+                          <span className="inline-flex items-center gap-1.5 font-bold px-3 py-1.5 rounded-lg bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-500/30 w-fit">
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            {q.options[correctAnswerIndex]}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      ) : (
+        /* Active Exam Interface */
+        <div className="grid grid-cols-1 lg:grid-cols-4 gap-5 items-start">
+          <div className="lg:col-span-3 space-y-5">
+            {submitError && (
+              <div className="bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 px-4 py-3 rounded-xl text-sm font-bold flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                {submitError}
+              </div>
+            )}
+
+            <div className={`${cardBase} p-5 sm:p-8`}>
+              <div className="flex flex-wrap justify-between items-center gap-2 mb-5 pb-4 border-b border-slate-200/80 dark:border-white/10">
+                <span
+                  className="text-white font-bold px-3.5 py-1 rounded-full text-xs"
+                  style={{ backgroundColor: activeTheme.accentHex }}
+                >
+                  {L.questionPrefix} {currentQuestion + 1} / {activeQuestions.length}
+                </span>
+                <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                  {selectedPaperName}
+                </span>
               </div>
 
-              {/* දකුණු පැත්තේ ප්‍රශ්න ලැයිස්තුව */}
-              <div className="bg-white rounded-3xl shadow-sm border border-gray-200 p-6 h-fit sticky top-24">
-                <h3 className="font-bold text-gray-800 mb-4 border-b pb-2">ප්‍රශ්න ලැයිස්තුව</h3>
-                <div className="grid grid-cols-4 sm:grid-cols-6 lg:grid-cols-4 gap-2">
-                  {questions.map((question, index) => {
-                    const isAnswered = answers[question._id] !== undefined;
-                    const isCurrent = currentQuestion === index;
-                    return (
-                      <button 
-                        key={question._id}
-                        onClick={() => setCurrentQuestion(index)}
-                        className={`w-10 h-10 rounded-xl font-bold flex items-center justify-center transition border-2 
-                          ${isCurrent ? 'border-purple-600 ring-2 ring-purple-200 shadow-sm' : 'border-transparent'} 
-                          ${isAnswered ? 'bg-purple-100 text-purple-700' : 'bg-gray-100 text-gray-500 hover:bg-gray-200'}
-                        `}
+              <h2 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white mb-6 leading-relaxed whitespace-pre-wrap">
+                {currentQuestion + 1}. {activeQuestions[currentQuestion].text}
+              </h2>
+
+              <div className="space-y-3">
+                {activeQuestions[currentQuestion].options.map((option, index) => {
+                  const isSelected = answers[activeQuestions[currentQuestion]._id] === index;
+                  return (
+                    <button
+                      key={index}
+                      type="button"
+                      onClick={() => handleSelectAnswer(index)}
+                      className={`w-full text-left p-4 rounded-2xl border-2 transition flex items-center gap-3.5 ${
+                        isSelected
+                          ? `${activeTheme.primarySoftBg} ${activeTheme.primaryBorder} shadow-sm`
+                          : 'border-slate-200 dark:border-white/10 bg-slate-50/50 dark:bg-slate-800/40 hover:bg-slate-100/70 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      <div
+                        className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold border-2 shrink-0 transition ${
+                          isSelected
+                            ? 'text-white border-transparent'
+                            : 'border-slate-300 dark:border-slate-600 text-slate-500 dark:text-slate-400'
+                        }`}
+                        style={isSelected ? { backgroundColor: activeTheme.accentHex } : undefined}
                       >
                         {index + 1}
-                      </button>
-                    );
-                  })}
-                </div>
-                
-                <div className="mt-6 space-y-2 text-sm bg-gray-50 p-4 rounded-xl border border-gray-100">
-                  <div className="flex items-center gap-2"><div className="w-4 h-4 bg-purple-100 rounded"></div><span className="text-gray-600 font-medium">පිළිතුරු දුන්</span></div>
-                  <div className="flex items-center gap-2"><div className="w-4 h-4 bg-gray-200 rounded"></div><span className="text-gray-600 font-medium">පිළිතුරු නොදුන්</span></div>
-                </div>
-                
-                <button onClick={handleSubmit} className="w-full mt-6 bg-red-50 text-red-600 font-bold py-3 rounded-xl hover:bg-red-100 transition border border-red-200 shadow-sm">
-                  දැන්ම Submit කරන්න
-                </button>
+                      </div>
+                      <span className={`text-sm sm:text-base ${isSelected ? 'text-slate-900 dark:text-white font-bold' : 'text-slate-700 dark:text-slate-200 font-medium'}`}>
+                        {option}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
-          )}
 
+            <div className="flex justify-between items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setCurrentQuestion((prev) => Math.max(0, prev - 1))}
+                disabled={currentQuestion === 0}
+                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl text-sm font-bold border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 transition"
+              >
+                <ArrowLeft className="w-4 h-4" /> {L.prevBtn}
+              </button>
+
+              {currentQuestion === activeQuestions.length - 1 ? (
+                <button
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={handleSubmit}
+                  className="inline-flex items-center gap-2 px-7 py-2.5 rounded-xl text-sm font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition disabled:opacity-60"
+                >
+                  <Send className="w-4 h-4" />
+                  {isSubmitting ? L.submitting : L.submitBtn}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setCurrentQuestion((prev) => Math.min(activeQuestions.length - 1, prev + 1))}
+                  className={`inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl text-sm font-bold text-white shadow-sm transition ${activeTheme.primaryBg}`}
+                >
+                  {L.nextBtn} <ArrowRight className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Question Navigator Sidebar */}
+          <div className={`${cardBase} p-5 sticky top-20`}>
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white mb-4 pb-2 border-b border-slate-200/80 dark:border-white/10">
+              {L.questionList}
+            </h3>
+            <div className="grid grid-cols-5 sm:grid-cols-6 lg:grid-cols-4 gap-2">
+              {activeQuestions.map((question, index) => {
+                const isAnswered = answers[question._id] !== undefined;
+                const isCurrent = currentQuestion === index;
+                return (
+                  <button
+                    key={question._id}
+                    type="button"
+                    onClick={() => setCurrentQuestion(index)}
+                    className={`w-10 h-10 rounded-xl text-xs font-bold flex items-center justify-center transition border-2 ${
+                      isCurrent ? 'border-amber-500 ring-2 ring-amber-500/20' : 'border-transparent'
+                    } ${
+                      isAnswered
+                        ? 'text-white'
+                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                    }`}
+                    style={isAnswered ? { backgroundColor: activeTheme.accentHex } : undefined}
+                  >
+                    {index + 1}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="mt-5 space-y-2 text-xs bg-slate-50 dark:bg-slate-800/60 p-3.5 rounded-xl border border-slate-200/70 dark:border-white/5">
+              <div className="flex items-center gap-2">
+                <div className="w-3.5 h-3.5 rounded" style={{ backgroundColor: activeTheme.accentHex }} />
+                <span className="text-slate-600 dark:text-slate-300 font-medium">{L.answered}</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <div className="w-3.5 h-3.5 rounded bg-slate-200 dark:bg-slate-700" />
+                <span className="text-slate-600 dark:text-slate-300 font-medium">{L.notAnswered}</span>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              disabled={isSubmitting}
+              onClick={handleSubmit}
+              className="w-full mt-5 bg-rose-50 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 font-bold py-2.5 rounded-xl hover:bg-rose-100 dark:hover:bg-rose-500/25 transition border border-rose-200 dark:border-rose-500/30 text-xs disabled:opacity-60"
+            >
+              {isSubmitting ? L.submitting : L.submitNow}
+            </button>
+          </div>
         </div>
-      </main>
+      )}
     </div>
+  );
+}
+
+export default function ExamPage() {
+  return (
+    <StudentShell>
+      <ExamPageContent />
+    </StudentShell>
   );
 }

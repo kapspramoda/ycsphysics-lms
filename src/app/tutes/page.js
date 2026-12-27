@@ -1,204 +1,197 @@
 "use client";
-import React, { useState, useEffect } from 'react';
-import { useRouter } from 'next/navigation';
+import React, { useState, useEffect, useMemo } from 'react';
+import { BookOpen, Download, Lock, Search, FolderOpen } from 'lucide-react';
+import StudentShell, { useStudentUI } from '@/components/student/StudentShell';
+import { siteConfig, activeTheme } from '@/config/siteConfig';
 
-export default function StudentTutes() {
-  const router = useRouter();
-  
-  const [isSidebarOpen, setIsSidebarOpen] = useState(false);
-  const [userName, setUserName] = useState('');
-  const [avatar, setAvatar] = useState(null);
-  const [userClasses, setUserClasses] = useState([]);
+const TEXT = {
+  si: {
+    pageTitle: siteConfig.labels?.tutes || 'නිබන්ධන',
+    searchPlaceholder: 'නිබන්ධනයේ නම සොයන්න...',
+    allCategories: 'සියලු වර්ග',
+    download: 'Download PDF',
+    emptyTitle: 'දැනට නිබන්ධන කිසිවක් එක් කර නොමැත.',
+    emptySub: 'ඔබ අදාළ පන්ති වලට ඇතුළත් වී ඇත්දැයි පරීක්ෂා කරන්න.',
+  },
+  en: {
+    pageTitle: siteConfig.labels?.tutesEn || 'Tutorials',
+    searchPlaceholder: 'Search tutorial by title...',
+    allCategories: 'All Categories',
+    download: 'Download PDF',
+    emptyTitle: 'No tutorials available yet.',
+    emptySub: 'Please check back later or verify your enrolled classes.',
+  },
+};
+
+function StudentTutesContent() {
+  const { user, lang } = useStudentUI();
+  const L = TEXT[lang === 'en' ? 'en' : 'si'];
 
   const [tutes, setTutes] = useState([]);
-  const [userYear, setUserYear] = useState('');
   const [loading, setLoading] = useState(true);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [filterCategory, setFilterCategory] = useState('All');
 
   useEffect(() => {
+    if (!user) return;
+    let cancelled = false;
+
     const fetchTutes = async () => {
-      const userStr = localStorage.getItem('user');
-      if (!userStr) { router.push('/'); return; }
-      
-      const user = JSON.parse(userStr);
-      setUserName(user.name);
-      
-      const storedAvatar = localStorage.getItem('userAvatar');
-      if (storedAvatar) setAvatar(storedAvatar);
-
+      setLoading(true);
       const year = user.alYear || 'All';
-      setUserYear(year);
-
-      const classes = Array.isArray(user.classTypes) ? user.classTypes : ['Theory'];
-      setUserClasses(classes);
+      const classes = Array.isArray(user.classTypes) && user.classTypes.length > 0 ? user.classTypes : ['Theory'];
       const userPhone = user.username || user.email || '';
 
       try {
-        const res = await fetch(`/api/tutes?year=${year}`);
-        const data = await res.json();
-        
-        if (data.tutes && data.tutes.length > 0) {
-          
-          const allowedTutes = data.tutes.filter(tute => {
-            // 1. Tutes පිටුවේ Marking Schemes පෙන්වන්නේ නැත!
-            if (tute.category === 'Marking') return false; 
+        const res = await fetch(`/api/tutes?year=${encodeURIComponent(year)}`, { cache: 'no-store' });
+        const data = await res.json().catch(() => ({}));
+
+        if (!cancelled && Array.isArray(data.tutes) && data.tutes.length > 0) {
+          const allowedTutes = data.tutes.filter((tute) => {
+            if (tute.category === 'Marking') return false;
 
             const tuteClasses = tute.classTypes || [];
-            
-            // 2. පන්ති වර්ගය පරීක්ෂාව (පරණ සහ අලුත් Tutes දෙකටම සහාය වීම)
             if (tuteClasses.length > 0) {
-              const hasClassAccess = tuteClasses.some(c => classes.includes(c));
+              const hasClassAccess = tuteClasses.some((c) => classes.includes(c));
               if (!hasClassAccess) return false;
             } else {
-              // 🔴 පරණ ක්‍රමයට (classTypes නැති) Tutes නම් Category එකෙන් පරීක්ෂා කිරීම
               if (tute.category === 'Theory' && !classes.includes('Theory')) return false;
               if (tute.category === 'Revision' && !classes.includes('Revision')) return false;
             }
 
-            // 3. Private Tute එකක් නම් පමණක් අංකය පරීක්ෂා කිරීම
             if (tute.isPrivate) {
               const allowed = tute.allowedStudents || [];
               if (!allowed.includes(userPhone)) return false;
             }
 
-            return true; 
+            return true;
           });
-
           setTutes(allowedTutes);
-        } else {
+        } else if (!cancelled) {
           setTutes([]);
         }
       } catch (error) {
         console.error(error);
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     };
-    fetchTutes();
-  }, [router]);
 
-  const handleLogout = (e) => {
-    e.preventDefault();
-    localStorage.removeItem('user');
-    router.push('/');
-  };
+    fetchTutes();
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
+
+  const categories = useMemo(
+    () => ['All', ...new Set(tutes.map((t) => t.category).filter(Boolean))],
+    [tutes]
+  );
+
+  const filteredTutes = useMemo(() => {
+    const term = searchTerm.trim().toLowerCase();
+    return tutes.filter((t) => {
+      if (filterCategory !== 'All' && t.category !== filterCategory) return false;
+      if (term && !String(t.title || '').toLowerCase().includes(term)) return false;
+      return true;
+    });
+  }, [tutes, filterCategory, searchTerm]);
+
+  const cardBase = 'rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-white/10 shadow-sm';
 
   return (
-    <div className="bg-gray-50 font-sans text-gray-800 flex h-screen overflow-hidden">
-      
-      <div className={`fixed inset-0 bg-black/50 z-40 md:hidden ${isSidebarOpen ? 'block' : 'hidden'}`} onClick={() => setIsSidebarOpen(false)}></div>
+    <div className="space-y-6 animate-fade-in">
+      {/* Header + Search */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white flex items-center gap-2.5">
+          <BookOpen className={`w-6 h-6 ${activeTheme.primaryText}`} />
+          {L.pageTitle}
+        </h1>
 
-      <aside className={`w-64 bg-purple-900 text-white flex flex-col fixed inset-y-0 left-0 z-50 transform ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full'} md:translate-x-0 md:static transition-transform duration-300 shadow-2xl`}>
-        <div 
-          onClick={() => router.push('/')} 
-          className="p-6 border-b border-purple-800 font-bold text-xl tracking-wider cursor-pointer hover:opacity-80 transition flex items-center gap-2"
-        >
-          <div className="bg-white text-purple-700 font-bold rounded-lg p-1.5 text-xs">YS</div>
-          YCS<span className="text-purple-300">Physics</span>
-        </div>
-        
-      <nav className="flex-1 p-4 space-y-2 overflow-y-auto custom-scrollbar">
-          <a href="#" onClick={(e) => { e.preventDefault(); router.push('/dashboard'); }} className="flex items-center space-x-3 hover:bg-purple-800 px-4 py-3 rounded-lg transition">
-            <span className="text-xl">🏠</span><span className="font-medium">මුල් තිරය</span>
-          </a>
-          
-          {(userClasses.includes('Theory') || userClasses.includes('Revision')) && (
-            <a href="#" onClick={(e) => { e.preventDefault(); router.push('/videos'); }} className="flex items-center space-x-3 hover:bg-purple-800 px-4 py-3 rounded-lg transition">
-              <span className="text-xl">📺</span><span className="font-medium">වීඩියෝ පාඩම්</span>
-            </a>
-          )}
-
-          <a href="#" onClick={(e) => { e.preventDefault(); router.push('/exam'); }} className="flex items-center space-x-3 hover:bg-purple-800 px-4 py-3 rounded-lg transition">
-            <span className="text-xl">💻</span><span className="font-medium">Online විභාග</span>
-          </a>
-          
-          <a href="#" onClick={(e) => { e.preventDefault(); router.push('/tutes'); }} className="flex items-center space-x-3 bg-purple-800 px-4 py-3 rounded-lg transition shadow-inner border border-purple-800/30">
-            <span className="text-xl">📚</span><span className="font-bold text-white">නිබන්ධන</span>
-          </a>
-
-          {userClasses.includes('Paper') && (
-            <>
-              <a href="#" onClick={(e) => { e.preventDefault(); router.push('/paper-discussion'); }} className="flex items-center space-x-3 hover:bg-purple-800 px-4 py-3 rounded-lg transition">
-                <span className="text-xl">📝</span><span className="font-medium">Paper Discussions</span>
-              </a>
-              <a href="#" onClick={(e) => { e.preventDefault(); router.push('/marking'); }} className="flex items-center space-x-3 hover:bg-purple-800 px-4 py-3 rounded-lg transition">
-                <span className="text-xl">✅</span><span className="font-medium">Marking Schemes</span>
-              </a>
-            </>
-          )}
-
-          <a href="#" onClick={(e) => { e.preventDefault(); router.push('/dashboard/marks'); }} className="flex items-center space-x-3 hover:bg-purple-800 px-4 py-3 rounded-lg transition">
-            <span className="text-xl">📊</span><span className="font-medium">ප්‍රගති වාර්තාව</span>
-          </a>
-          
-          <div className="pt-4 border-t border-purple-800/50 mt-4 mb-2"></div>
-          <a href="#" onClick={(e) => { e.preventDefault(); router.push('/settings'); }} className="flex items-center space-x-3 hover:bg-purple-800 px-4 py-3 rounded-lg transition">
-            <span className="text-xl">⚙️</span><span className="font-medium">සැකසුම්</span>
-          </a>
-        </nav>
-        
-        <div className="p-4 border-t border-purple-800">
-          <button onClick={handleLogout} className="w-full flex items-center space-x-3 hover:bg-red-500 text-purple-200 hover:text-white p-3 rounded-xl transition">
-            <div className="w-8 h-8 rounded-full bg-purple-950 flex items-center justify-center text-white font-bold text-sm">
-              {userName.charAt(0)}
-            </div>
-            <span className="font-bold">Logout</span>
-          </button>
-        </div>
-      </aside>
-
-      <main className="flex-1 flex flex-col h-screen overflow-y-auto">
-        <header className="bg-white shadow-sm p-4 flex justify-between items-center sticky top-0 z-30 border-b border-gray-200">
-          <div className="flex items-center gap-4">
-            <button onClick={() => setIsSidebarOpen(true)} className="md:hidden p-2 text-slate-600 hover:bg-slate-100 rounded-lg transition">
-              <span className="text-2xl font-bold">☰</span>
-            </button>
-            <h1 className="text-xl font-extrabold text-slate-800 flex items-center gap-2">
-              <span className="text-2xl hidden sm:block">📚</span> නිබන්ධන
-            </h1>
+        <div className="flex flex-col sm:flex-row gap-2.5 w-full sm:w-auto">
+          <div className="relative sm:w-64">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder={L.searchPlaceholder}
+              className={`w-full pl-9 pr-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-900 text-sm text-slate-900 dark:text-white placeholder-slate-400 outline-none focus:ring-2 transition ${activeTheme.ringFocus}`}
+            />
           </div>
-          
-          <div className="flex items-center gap-3 bg-purple-50 px-4 py-2 rounded-full border border-purple-100">
-            <div className="text-right hidden sm:block">
-              <p className="font-bold text-sm text-purple-900">{userYear} A/L</p>
-            </div>
-            <div className="w-8 h-8 rounded-full border-2 border-purple-500 overflow-hidden bg-purple-600 flex items-center justify-center font-bold text-white shadow-sm">
-              {avatar ? <img src={avatar} className="w-full h-full object-cover" /> : userName.charAt(0)}
-            </div>
-          </div>
-        </header>
-
-        <div className="p-4 md:p-8 pb-20 max-w-6xl mx-auto w-full">
-          {loading ? (
-             <div className="text-center mt-20 text-slate-500 font-bold text-lg animate-pulse">පූරණය වෙමින් පවතී... ⏳</div>
-          ) : tutes.length > 0 ? (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 animate-fade-in">
-              {tutes.map(tute => (
-                <div key={tute._id} className="bg-white p-6 rounded-3xl shadow-sm border border-slate-100 flex flex-col sm:flex-row justify-between items-start sm:items-center hover:shadow-md transition gap-4">
-                  <div>
-                    <span className={`text-xs font-bold uppercase px-3 py-1 rounded-full mb-2 inline-block ${
-                      tute.category === 'Theory' ? 'bg-purple-100 text-purple-700' : 
-                      tute.category === 'Revision' ? 'bg-amber-100 text-amber-700' : 
-                      'bg-purple-100 text-purple-700'
-                    }`}>
-                      {tute.category}
-                    </span>
-                    <h3 className="text-lg font-bold text-gray-800 leading-tight">{tute.isPrivate ? '🔒 ' : ''}{tute.title}</h3>
-                  </div>
-                  <a href={tute.pdfUrl} target="_blank" rel="noopener noreferrer" className="text-white px-6 py-3 rounded-xl font-bold transition shadow-sm border flex items-center gap-2 w-full sm:w-auto justify-center bg-purple-600 hover:bg-purple-700 border-purple-700">
-                    <span>📥</span> Download
-                  </a>
-                </div>
+          {categories.length > 2 && (
+            <select
+              value={filterCategory}
+              onChange={(e) => setFilterCategory(e.target.value)}
+              className={`px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-900 text-sm font-semibold text-slate-800 dark:text-white outline-none focus:ring-2 transition ${activeTheme.ringFocus}`}
+            >
+              {categories.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat === 'All' ? L.allCategories : cat}
+                </option>
               ))}
-            </div>
-          ) : (
-            <div className="bg-white p-12 rounded-3xl shadow-sm border border-slate-100 text-center mt-10">
-              <span className="text-6xl block mb-4 opacity-50">📭</span>
-              <h2 className="text-xl font-bold text-slate-700">දැනට නිබන්ධන කිසිවක් එක් කර නොමැත.</h2>
-              <p className="text-slate-500 mt-2">ඔබ අදාළ පන්ති වලට ඇතුළත් වී ඇත්දැයි පරීක්ෂා කරන්න.</p>
-            </div>
+            </select>
           )}
         </div>
-      </main>
+      </div>
+
+      {/* Content Grid */}
+      {loading ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {[1, 2, 3, 4].map((i) => (
+            <div key={i} className={`${cardBase} h-28 animate-pulse`} />
+          ))}
+        </div>
+      ) : filteredTutes.length > 0 ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {filteredTutes.map((tute) => (
+            <div
+              key={tute._id}
+              className={`${cardBase} p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:shadow-md transition`}
+            >
+              <div className="min-w-0 space-y-1.5">
+                <span
+                  className={`text-[11px] font-bold uppercase px-2.5 py-0.5 rounded-full inline-block border ${
+                    tute.category === 'Revision'
+                      ? 'bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-500/30'
+                      : `${activeTheme.primarySoftBg} ${activeTheme.primaryText} ${activeTheme.primaryBorder}`
+                  }`}
+                >
+                  {tute.category || 'Theory'}
+                </span>
+                <h3 className="text-base font-bold text-slate-900 dark:text-white leading-snug flex items-start gap-1.5">
+                  {tute.isPrivate && <Lock className="w-4 h-4 text-purple-500 shrink-0 mt-0.5" />}
+                  <span className="break-words">{tute.title}</span>
+                </h3>
+              </div>
+
+              <a
+                href={tute.pdfUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={`inline-flex items-center justify-center gap-2 text-white px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold shadow-sm transition shrink-0 ${activeTheme.primaryBg}`}
+              >
+                <Download className="w-4 h-4" />
+                {L.download}
+              </a>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className={`${cardBase} p-14 text-center`}>
+          <FolderOpen className="w-12 h-12 mx-auto mb-3 text-slate-300 dark:text-slate-700" />
+          <h2 className="text-lg font-bold text-slate-800 dark:text-white">{L.emptyTitle}</h2>
+          <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">{L.emptySub}</p>
+        </div>
+      )}
     </div>
+  );
+}
+
+export default function StudentTutesPage() {
+  return (
+    <StudentShell>
+      <StudentTutesContent />
+    </StudentShell>
   );
 }

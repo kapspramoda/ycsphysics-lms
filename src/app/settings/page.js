@@ -1,88 +1,109 @@
 "use client";
-import React, { useState, useEffect } from 'react';
-import { useRouter } from 'next/navigation';
+import React, { useState } from 'react';
+import {
+  Settings,
+  Camera,
+  Lock,
+  Eye,
+  EyeOff,
+  CheckCircle2,
+  AlertTriangle,
+  Trash2,
+} from 'lucide-react';
+import StudentShell, { useStudentUI } from '@/components/student/StudentShell';
+import { activeTheme } from '@/config/siteConfig';
 
-export default function SettingsPage() {
-  const router = useRouter();
-  
-  // --- Sidebar States ---
-  const [isSidebarOpen, setIsSidebarOpen] = useState(false);
-  const [userName, setUserName] = useState('');
-  const [userClasses, setUserClasses] = useState([]);
-  const [user, setUser] = useState(null);
-  const [avatar, setAvatar] = useState(null);
+const TEXT = {
+  si: {
+    pageTitle: 'ගිණුම් සැකසුම්',
+    studentBadge: 'සිසුවා',
+    centerSuffix: 'මධ්‍යස්ථානය',
+    removePhoto: 'ඡායාරූපය ඉවත් කරන්න',
+    pwSectionTitle: 'මුරපදය වෙනස් කිරීම',
+    currentPw: 'දැනට ඇති මුරපදය',
+    newPw: 'නව මුරපදය',
+    confirmPw: 'නව මුරපදය තහවුරු කරන්න',
+    minLenWarn: 'මුරපදය අවම වශයෙන් අකුරු 6ක් විය යුතුය.',
+    matchOk: 'මුරපද දෙක ගැලපේ',
+    matchErr: 'මුරපද එකිනෙකට නොගැලපේ',
+    errMismatch: 'අලුත් මුරපදයන් දෙක එකිනෙකට නොගැලපේ!',
+    errShort: 'අලුත් මුරපදය අකුරු 6කට වඩා වැඩි විය යුතුය.',
+    successMsg: 'මුරපදය සාර්ථකව වෙනස් කරන ලදී!',
+    photoErr: 'කරුණාකර මීට වඩා ප්‍රමාණයෙන් (Size) කුඩා ඡායාරූපයක් තෝරන්න.',
+    saving: 'කරුණාකර රැඳී සිටින්න...',
+    updateBtn: 'මුරපදය යාවත්කාලීන කරන්න',
+  },
+  en: {
+    pageTitle: 'Account Settings',
+    studentBadge: 'Student',
+    centerSuffix: 'Center',
+    removePhoto: 'Remove Photo',
+    pwSectionTitle: 'Change Password',
+    currentPw: 'Current Password',
+    newPw: 'New Password',
+    confirmPw: 'Confirm New Password',
+    minLenWarn: 'Password must be at least 6 characters.',
+    matchOk: 'Passwords match',
+    matchErr: 'Passwords do not match',
+    errMismatch: 'New passwords do not match!',
+    errShort: 'New password must be at least 6 characters long.',
+    successMsg: 'Password updated successfully!',
+    photoErr: 'Please choose a smaller image file.',
+    saving: 'Updating...',
+    updateBtn: 'Update Password',
+  },
+};
 
-  // Password Change States
+function SettingsContent() {
+  const { user, avatar, setAvatar, lang } = useStudentUI();
+  const L = TEXT[lang === 'en' ? 'en' : 'si'];
+
   const [passwords, setPasswords] = useState({ current: '', new: '', confirm: '' });
+  const [showPw, setShowPw] = useState({ current: false, new: false, confirm: false });
   const [message, setMessage] = useState({ type: '', text: '' });
   const [loading, setLoading] = useState(false);
 
-  useEffect(() => {
-    const storedUser = localStorage.getItem('user');
-    if (!storedUser) {
-      router.push('/');
-    } else {
-      const userObj = JSON.parse(storedUser);
-      setUser(userObj);
-      setUserName(userObj.name);
+  const handleImageUpload = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
 
-      // 🔴 අත්‍යවශ්‍යයි: ළමයාගේ පන්ති වර්ග ලබා ගැනීම
-      setUserClasses(userObj.classTypes || ['Theory']);
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        const MAX_SIZE = 300;
+        let { width, height } = img;
 
-      const storedAvatar = localStorage.getItem('userAvatar');
-      if (storedAvatar) setAvatar(storedAvatar);
-    }
-  }, [router]);
+        if (width > height && width > MAX_SIZE) {
+          height *= MAX_SIZE / width;
+          width = MAX_SIZE;
+        } else if (height > MAX_SIZE) {
+          width *= MAX_SIZE / height;
+          height = MAX_SIZE;
+        }
 
-  const handleLogout = (e) => {
-    e.preventDefault();
-    localStorage.removeItem('user');
-    router.push('/');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, width, height);
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.7);
+
+        try {
+          localStorage.setItem('userAvatar', dataUrl);
+          setAvatar(dataUrl);
+        } catch {
+          setMessage({ type: 'error', text: L.photoErr });
+        }
+      };
+      img.src = event.target.result;
+    };
+    reader.readAsDataURL(file);
   };
 
-  const handleImageUpload = (e) => {
-    const file = e.target.files[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onload = function(event) {
-        const img = new Image();
-        img.onload = function() {
-          const canvas = document.createElement('canvas');
-          const MAX_WIDTH = 300; 
-          const MAX_HEIGHT = 300; 
-          let width = img.width;
-          let height = img.height;
-
-          if (width > height) {
-            if (width > MAX_WIDTH) {
-              height *= MAX_WIDTH / width;
-              width = MAX_WIDTH;
-            }
-          } else {
-            if (height > MAX_HEIGHT) {
-              width *= MAX_HEIGHT / height;
-              height = MAX_HEIGHT;
-            }
-          }
-
-          canvas.width = width;
-          canvas.height = height;
-          const ctx = canvas.getContext('2d');
-          ctx.drawImage(img, 0, 0, width, height);
-
-          const dataUrl = canvas.toDataURL('image/jpeg', 0.7);
-
-          try {
-            setAvatar(dataUrl);
-            localStorage.setItem('userAvatar', dataUrl);
-          } catch (error) {
-            alert("කරුණාකර මීට වඩා ප්‍රමාණයෙන් (Size) කුඩා ඡායාරූපයක් තෝරන්න.");
-          }
-        };
-        img.src = event.target.result;
-      };
-      reader.readAsDataURL(file);
-    }
+  const handleRemoveAvatar = () => {
+    localStorage.removeItem('userAvatar');
+    setAvatar(null);
   };
 
   const handlePasswordChange = async (e) => {
@@ -90,12 +111,11 @@ export default function SettingsPage() {
     setMessage({ type: '', text: '' });
 
     if (passwords.new !== passwords.confirm) {
-      setMessage({ type: 'error', text: 'අලුත් මුරපදයන් දෙක එකිනෙකට නොගැලපේ!' });
+      setMessage({ type: 'error', text: L.errMismatch });
       return;
     }
-
     if (passwords.new.length < 6) {
-      setMessage({ type: 'error', text: 'අලුත් මුරපදය අකුරු 6කට වඩා වැඩි විය යුතුය.' });
+      setMessage({ type: 'error', text: L.errShort });
       return;
     }
 
@@ -105,19 +125,16 @@ export default function SettingsPage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          username: user.username, 
+          username: user.username || user.email,
           currentPassword: passwords.current,
           newPassword: passwords.new,
         }),
       });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.message || 'Failed to update password.');
 
-      const data = await response.json();
-
-      if (!response.ok) throw new Error(data.message);
-
-      setMessage({ type: 'success', text: 'මුරපදය සාර්ථකව වෙනස් කරන ලදී! ✅' });
-      setPasswords({ current: '', new: '', confirm: '' }); 
-
+      setMessage({ type: 'success', text: L.successMsg });
+      setPasswords({ current: '', new: '', confirm: '' });
     } catch (error) {
       setMessage({ type: 'error', text: error.message });
     } finally {
@@ -125,188 +142,143 @@ export default function SettingsPage() {
     }
   };
 
-  if (!user) {
-    return <div className="min-h-screen flex items-center justify-center font-bold text-purple-600 bg-gray-50">ගිණුම පරීක්ෂා කරමින් පවතී... ⏳</div>;
-  }
+  const cardBase = 'rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-white/10 shadow-sm overflow-hidden';
+  const inputBase = `w-full px-4 py-2.5 pr-11 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-slate-800/80 text-sm text-slate-900 dark:text-white outline-none focus:ring-2 transition ${activeTheme.ringFocus}`;
 
   return (
-    <div className="bg-gray-50 font-sans text-gray-800 flex h-screen overflow-hidden">
-      
-      {/* Mobile Overlay */}
-      <div className={`fixed inset-0 bg-black/50 z-40 md:hidden ${isSidebarOpen ? 'block' : 'hidden'}`} onClick={() => setIsSidebarOpen(false)}></div>
+    <div className="max-w-3xl mx-auto space-y-6 animate-fade-in">
+      <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white flex items-center gap-2.5">
+        <Settings className={`w-6 h-6 ${activeTheme.primaryText}`} />
+        {L.pageTitle}
+      </h1>
 
-      {/* Sidebar Navigation */}
-      <aside className={`w-64 bg-purple-900 text-white flex flex-col fixed inset-y-0 left-0 z-50 transform ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full'} md:translate-x-0 md:static transition-transform duration-300 shadow-2xl`}>
-        <div 
-          onClick={() => router.push('/')} 
-          className="p-6 border-b border-purple-800 font-bold text-xl tracking-wider cursor-pointer hover:opacity-80 transition flex items-center gap-2"
+      <div className={cardBase}>
+        {/* Profile Header */}
+        <div
+          className="p-6 sm:p-8 text-white flex flex-col sm:flex-row items-center sm:items-start gap-5"
+          style={{ background: `linear-gradient(135deg, ${activeTheme.accentHex} 0%, #4338ca 60%, #0f172a 100%)` }}
         >
-          <div className="bg-white text-purple-700 font-bold rounded-lg p-1.5 text-xs">YS</div>
-          YCS<span className="text-purple-300">Physics</span>
+          <div className="flex flex-col items-center gap-2 shrink-0">
+            <div className="relative group cursor-pointer">
+              <div className="w-24 h-24 rounded-2xl border-4 border-white/80 overflow-hidden bg-white/15 flex items-center justify-center text-3xl font-extrabold shadow-lg">
+                {avatar ? (
+                  <img src={avatar} alt="Profile" className="w-full h-full object-cover" />
+                ) : (
+                  (user?.name || 'S').charAt(0).toUpperCase()
+                )}
+              </div>
+              <label className="absolute inset-0 bg-black/55 flex items-center justify-center rounded-2xl opacity-0 group-hover:opacity-100 transition cursor-pointer">
+                <Camera className="w-6 h-6 text-white" />
+                <input type="file" accept="image/*" className="hidden" onChange={handleImageUpload} />
+              </label>
+            </div>
+            {avatar && (
+              <button
+                type="button"
+                onClick={handleRemoveAvatar}
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-white/80 hover:text-white"
+              >
+                <Trash2 className="w-3 h-3" /> {L.removePhoto}
+              </button>
+            )}
+          </div>
+
+          <div className="text-center sm:text-left">
+            <h2 className="text-2xl sm:text-3xl font-extrabold leading-tight">{user?.name}</h2>
+            <p className="text-white/80 mt-1 font-mono text-sm">{user?.username || user?.email}</p>
+            <div className="flex flex-wrap justify-center sm:justify-start gap-2 mt-3">
+              <span className="bg-white/20 backdrop-blur-md border border-white/25 text-white text-xs px-3 py-1 rounded-full font-bold">
+                {user?.alYear} {L.studentBadge} {user?.center ? `· ${user.center} ${L.centerSuffix}` : ''}
+              </span>
+              {user?.studentId && (
+                <span className="bg-slate-950/40 border border-white/20 text-amber-300 font-mono text-xs px-3 py-1 rounded-full font-bold">
+                  #{user.studentId}
+                </span>
+              )}
+            </div>
+          </div>
         </div>
 
-        <nav className="flex-1 p-4 space-y-2 overflow-y-auto custom-scrollbar">
-          <a href="#" onClick={(e) => { e.preventDefault(); router.push('/dashboard'); }} className="flex items-center space-x-3 hover:bg-purple-800 px-4 py-3 rounded-lg transition">
-            <span className="text-xl">🏠</span><span className="font-medium">මුල් තිරය</span>
-          </a>
-          
-          {(userClasses.includes('Theory') || userClasses.includes('Revision')) && (
-            <a href="#" onClick={(e) => { e.preventDefault(); router.push('/videos'); }} className="flex items-center space-x-3 hover:bg-purple-800 px-4 py-3 rounded-lg transition">
-              <span className="text-xl">📺</span><span className="font-medium">වීඩියෝ පාඩම්</span>
-            </a>
+        {/* Password Change Form */}
+        <div className="p-6 sm:p-8">
+          <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white pb-3 mb-5 border-b border-slate-200/80 dark:border-white/10 flex items-center gap-2">
+            <Lock className={`w-4 h-4 ${activeTheme.primaryText}`} />
+            {L.pwSectionTitle}
+          </h2>
+
+          {message.text && (
+            <div
+              className={`p-3.5 mb-5 rounded-xl text-sm font-semibold border flex items-center gap-2 ${
+                message.type === 'error'
+                  ? 'bg-rose-50 dark:bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-500/30'
+                  : 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30'
+              }`}
+            >
+              {message.type === 'error' ? <AlertTriangle className="w-4 h-4 shrink-0" /> : <CheckCircle2 className="w-4 h-4 shrink-0" />}
+              <span>{message.text}</span>
+            </div>
           )}
 
-          <a href="#" onClick={(e) => { e.preventDefault(); router.push('/exam'); }} className="flex items-center space-x-3 hover:bg-purple-800 px-4 py-3 rounded-lg transition">
-            <span className="text-xl">💻</span><span className="font-medium">Online විභාග</span>
-          </a>
-          
-          <a href="#" onClick={(e) => { e.preventDefault(); router.push('/tutes'); }} className="flex items-center space-x-3 hover:bg-purple-800 px-4 py-3 rounded-lg transition">
-            <span className="text-xl">📚</span><span className="font-medium">නිබන්ධන</span>
-          </a>
-
-          {/* 🔴 Paper Discussions සහ Marking Schemes හැමෝටම පේන විදිහට හැදුවා */}
-          <a href="#" onClick={(e) => { e.preventDefault(); router.push('/paper-discussion'); }} className="flex items-center space-x-3 hover:bg-purple-800 px-4 py-3 rounded-lg transition">
-            <span className="text-xl">📝</span><span className="font-medium">Paper Discussions</span>
-          </a>
-          <a href="#" onClick={(e) => { e.preventDefault(); router.push('/marking'); }} className="flex items-center space-x-3 hover:bg-purple-800 px-4 py-3 rounded-lg transition">
-            <span className="text-xl">✅</span><span className="font-medium">Marking Schemes</span>
-          </a>
-
-          <a href="#" onClick={(e) => { e.preventDefault(); router.push('/dashboard/marks'); }} className="flex items-center space-x-3 hover:bg-purple-800 px-4 py-3 rounded-lg transition">
-            <span className="text-xl">📊</span><span className="font-medium">ප්‍රගති වාර්තාව</span>
-          </a>
-          
-          <div className="pt-4 border-t border-purple-800/50 mt-4 mb-2"></div>
-          <a href="#" onClick={(e) => { e.preventDefault(); router.push('/settings'); }} className="flex items-center space-x-3 bg-purple-800 px-4 py-3 rounded-lg transition shadow-inner border border-purple-800/30">
-            <span className="text-xl">⚙️</span><span className="font-bold text-white">සැකසුම්</span>
-          </a>
-        </nav>
-
-        <div className="p-4 border-t border-purple-800">
-          <button onClick={handleLogout} className="w-full flex items-center space-x-3 hover:bg-red-500/20 p-3 rounded-lg transition text-purple-200 hover:text-red-400">
-            <div className="w-8 h-8 rounded-full bg-purple-800 flex items-center justify-center text-white font-bold text-sm">
-              {userName.charAt(0)}
-            </div>
-            <span className="font-bold">Logout</span>
-          </button>
-        </div>
-      </aside>
-
-      {/* Main Content Area */}
-      <main className="flex-1 flex flex-col h-screen overflow-y-auto relative">
-        
-        {/* Header */}
-        <header className="bg-white shadow-sm p-4 flex justify-between items-center sticky top-0 z-30 border-b border-gray-200">
-          <div className="flex items-center gap-4">
-            <button onClick={() => setIsSidebarOpen(true)} className="md:hidden p-2 text-slate-600 hover:bg-slate-100 rounded-lg transition">
-              <span className="text-2xl font-bold">☰</span>
-            </button>
-            <h1 className="text-xl font-extrabold text-purple-900 flex items-center gap-2">
-              <span className="text-2xl hidden sm:block">⚙️</span> ගිණුම් සැකසුම්
-            </h1>
-          </div>
-          
-          <div className="flex items-center gap-3 bg-purple-50 px-4 py-2 rounded-full border border-purple-100">
-            <div className="text-right hidden sm:block">
-              <p className="font-bold text-sm text-purple-900">{userName}</p>
-            </div>
-            <div className="w-8 h-8 rounded-full border-2 border-purple-500 overflow-hidden bg-purple-600 flex items-center justify-center font-bold text-white shadow-sm">
-              {avatar ? <img src={avatar} className="w-full h-full object-cover" /> : userName.charAt(0)}
-            </div>
-          </div>
-        </header>
-
-        {/* Content */}
-        <div className="p-4 md:p-8 pb-20 max-w-4xl mx-auto w-full animate-fade-in">
-          <div className="bg-white rounded-3xl shadow-md border border-slate-100 overflow-hidden">
-            
-            {/* Profile Section */}
-            <div className="bg-gradient-to-r from-purple-700 to-purple-500 p-8 text-white flex flex-col sm:flex-row items-center sm:items-start gap-6">
-              <div className="relative group cursor-pointer shrink-0">
-                <div className="w-24 h-24 rounded-full border-4 border-white overflow-hidden bg-purple-100 flex items-center justify-center text-3xl text-purple-600 font-bold shadow-md">
-                  {avatar ? (
-                    <img src={avatar} alt="Profile" className="w-full h-full object-cover" />
-                  ) : (
-                    user.name.charAt(0).toUpperCase()
-                  )}
-                </div>
-                <label className="absolute inset-0 bg-black bg-opacity-50 flex items-center justify-center rounded-full opacity-0 group-hover:opacity-100 transition cursor-pointer">
-                  <span className="text-white text-xl">📷</span>
-                  <input type="file" accept="image/*" className="hidden" onChange={handleImageUpload} />
+          <form onSubmit={handlePasswordChange} className="space-y-4 max-w-lg">
+            {[
+              { key: 'current', label: L.currentPw },
+              { key: 'new', label: L.newPw },
+              { key: 'confirm', label: L.confirmPw },
+            ].map((field) => (
+              <div key={field.key}>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  {field.label}
                 </label>
+                <div className="relative">
+                  <input
+                    type={showPw[field.key] ? 'text' : 'password'}
+                    required
+                    value={passwords[field.key]}
+                    onChange={(e) => setPasswords({ ...passwords, [field.key]: e.target.value })}
+                    className={inputBase}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPw((p) => ({ ...p, [field.key]: !p[field.key] }))}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                  >
+                    {showPw[field.key] ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+
+                {field.key === 'new' && passwords.new.length > 0 && passwords.new.length < 6 && (
+                  <p className="text-rose-500 text-xs mt-1 font-semibold">{L.minLenWarn}</p>
+                )}
+                {field.key === 'confirm' && passwords.confirm.length > 0 && (
+                  <p className={`text-xs mt-1 font-semibold ${passwords.new === passwords.confirm ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'}`}>
+                    {passwords.new === passwords.confirm ? `✓ ${L.matchOk}` : `✕ ${L.matchErr}`}
+                  </p>
+                )}
               </div>
+            ))}
 
-              <div className="text-center sm:text-left mt-2 sm:mt-0">
-                <h2 className="text-3xl font-bold">{user.name}</h2>
-                <p className="text-purple-100 mt-1 text-lg">{user.username}</p> 
-                <span className="inline-block mt-3 bg-white text-purple-700 text-xs px-3 py-1 rounded-full font-bold shadow-sm">
-                  {user.alYear} A/L Student {user.center && `| ${user.center} Center`}
-                </span>
-              </div>
-            </div>
-
-            {/* Password Change Section */}
-            <div className="p-8">
-              <h2 className="text-xl font-bold text-gray-800 border-b pb-4 mb-6 flex items-center gap-2">
-                <span>🔐</span> මුරපදය වෙනස් කිරීම
-              </h2>
-
-              {message.text && (
-                <div className={`p-4 mb-6 rounded-xl text-sm font-bold border ${message.type === 'error' ? 'bg-red-50 text-red-700 border-red-200' : 'bg-green-50 text-green-700 border-green-200'}`}>
-                  {message.text}
-                </div>
-              )}
-
-              <form onSubmit={handlePasswordChange} className="space-y-5 max-w-lg">
-                <div>
-                  <label className="block text-gray-700 text-sm font-bold mb-2">දැනට ඇති මුරපදය</label>
-                  <input 
-                    type="password" required 
-                    value={passwords.current}
-                    onChange={(e) => setPasswords({...passwords, current: e.target.value})}
-                    className="w-full px-4 py-3 rounded-xl bg-gray-50 border border-gray-200 focus:border-purple-500 outline-none transition" 
-                  />
-                </div>
-                <div>
-                  <label className="block text-gray-700 text-sm font-bold mb-2">නව මුරපදය</label>
-                  <input 
-                    type="password" required 
-                    value={passwords.new}
-                    onChange={(e) => setPasswords({...passwords, new: e.target.value})}
-                    className="w-full px-4 py-3 rounded-xl bg-gray-50 border border-gray-200 focus:border-purple-500 outline-none transition" 
-                  />
-                  {passwords.new.length > 0 && passwords.new.length < 6 && (
-                    <p className="text-red-500 text-xs mt-1 font-bold">⚠️ මුරපදය අවම වශයෙන් අකුරු 6ක් විය යුතුය.</p>
-                  )}
-                </div>
-                <div>
-                  <label className="block text-gray-700 text-sm font-bold mb-2">නව මුරපදය තහවුරු කරන්න</label>
-                  <input 
-                    type="password" required 
-                    value={passwords.confirm}
-                    onChange={(e) => setPasswords({...passwords, confirm: e.target.value})}
-                    className="w-full px-4 py-3 rounded-xl bg-gray-50 border border-gray-200 focus:border-purple-500 outline-none transition" 
-                  />
-                  {passwords.confirm.length > 0 && (
-                    <p className={`text-sm mt-2 font-bold flex items-center gap-1 ${passwords.new === passwords.confirm ? 'text-green-600' : 'text-red-500'}`}>
-                      {passwords.new === passwords.confirm ? '✅ මුරපද දෙක ගැලපේ' : '❌ මුරපද එකිනෙකට නොගැලපේ'}
-                    </p>
-                  )}
-                </div>
-
-                <button 
-                  type="submit" 
-                  disabled={loading || (passwords.confirm.length > 0 && passwords.new !== passwords.confirm) || passwords.new.length < 6}
-                  className={`w-full sm:w-auto bg-purple-600 text-white font-bold rounded-xl px-8 py-3.5 shadow-md hover:bg-purple-700 transition transform mt-4 ${(loading || (passwords.confirm.length > 0 && passwords.new !== passwords.confirm) || passwords.new.length < 6) ? 'opacity-50 cursor-not-allowed hover:-translate-y-0' : 'hover:-translate-y-0.5'}`}
-                >
-                  {loading ? 'කරුණාකර රැඳී සිටින්න...' : 'මුරපදය යාවත්කාලීන කරන්න'}
-                </button>
-              </form>
-            </div>
-
-          </div>
+            <button
+              type="submit"
+              disabled={
+                loading ||
+                (passwords.confirm.length > 0 && passwords.new !== passwords.confirm) ||
+                passwords.new.length < 6
+              }
+              className={`w-full sm:w-auto text-white text-sm font-bold rounded-xl px-7 py-3 shadow-sm transition disabled:opacity-50 disabled:cursor-not-allowed ${activeTheme.primaryBg}`}
+            >
+              {loading ? L.saving : L.updateBtn}
+            </button>
+          </form>
         </div>
-      </main>
+      </div>
     </div>
+  );
+}
+
+export default function SettingsPage() {
+  return (
+    <StudentShell>
+      <SettingsContent />
+    </StudentShell>
   );
 }

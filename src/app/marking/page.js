@@ -1,58 +1,72 @@
 "use client";
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
+import { CheckCircle2, Download, Lock, Search, FolderOpen, ArrowLeft } from 'lucide-react';
+import StudentShell, { useStudentUI } from '@/components/student/StudentShell';
+import { siteConfig, activeTheme } from '@/config/siteConfig';
 
-export default function MarkingSchemesPage() {
+const TEXT = {
+  si: {
+    pageTitle: siteConfig.labels?.markingSchemes || 'Marking Schemes',
+    searchPlaceholder: 'Marking Scheme සොයන්න...',
+    badge: 'MARKING SCHEME',
+    download: 'Download PDF',
+    emptyTitle: 'දැනට Marking Schemes කිසිවක් එක් කර නොමැත.',
+    emptySub: 'ඔබ අදාළ පන්ති වලට ඇතුළත් වී ඇත්දැයි පරීක්ෂා කරන්න.',
+    lockedTitle: 'අවසර නැත',
+    lockedSub: 'මෙම Marking Schemes නැරඹීමට ඔබට Paper Class සඳහා ලියාපදිංචි වීමට අවශ්‍ය වේ.',
+    backHome: 'මුල් තිරයට යන්න',
+  },
+  en: {
+    pageTitle: 'Marking Schemes',
+    searchPlaceholder: 'Search marking scheme...',
+    badge: 'MARKING SCHEME',
+    download: 'Download PDF',
+    emptyTitle: 'No Marking Schemes available yet.',
+    emptySub: 'Please check back later or verify your enrolled classes.',
+    lockedTitle: 'Access Restricted',
+    lockedSub: 'You must be enrolled in the Paper Class to view these Marking Schemes.',
+    backHome: 'Back to Dashboard',
+  },
+};
+
+function MarkingSchemesContent() {
   const router = useRouter();
-  
-  const [isSidebarOpen, setIsSidebarOpen] = useState(false);
-  const [userName, setUserName] = useState('');
-  const [avatar, setAvatar] = useState(null);
-  const [userClasses, setUserClasses] = useState([]);
+  const { user, lang } = useStudentUI();
+  const L = TEXT[lang === 'en' ? 'en' : 'si'];
+
   const [markings, setMarkings] = useState([]);
-  const [userYear, setUserYear] = useState('');
   const [loading, setLoading] = useState(true);
+  const [searchTerm, setSearchTerm] = useState('');
+
+  const userClasses = Array.isArray(user?.classTypes) ? user.classTypes : ['Theory'];
+  const hasPaperAccess = userClasses.includes('Paper');
 
   useEffect(() => {
-    const fetchMarkings = async () => {
-      const userStr = localStorage.getItem('user');
-      if (!userStr) { router.push('/'); return; }
-      
-      const user = JSON.parse(userStr);
-      setUserName(user.name);
-      
-      const classes = Array.isArray(user.classTypes) ? user.classTypes : ['Theory'];
-      setUserClasses(classes);
-      const userPhone = user.username || user.email || '';
-      
-      const storedAvatar = localStorage.getItem('userAvatar');
-      if (storedAvatar) setAvatar(storedAvatar);
+    if (!user) return;
+    let cancelled = false;
 
+    const fetchMarkings = async () => {
+      setLoading(true);
       const year = user.alYear || 'All';
-      setUserYear(year);
+      const userPhone = user.username || user.email || '';
 
       try {
-        const res = await fetch(`/api/tutes?year=${year}`);
-        const data = await res.json();
-        
-        if (data.tutes && data.tutes.length > 0) {
-          
-          const markingSchemes = data.tutes.filter(tute => {
-            // 1. Marking Schemes පමණක් පෙරා ගැනීම
+        const res = await fetch(`/api/tutes?year=${encodeURIComponent(year)}`, { cache: 'no-store' });
+        const data = await res.json().catch(() => ({}));
+
+        if (!cancelled && Array.isArray(data.tutes) && data.tutes.length > 0) {
+          const filtered = data.tutes.filter((tute) => {
             if (tute.category !== 'Marking') return false;
-            
+
             const tuteClasses = tute.classTypes || [];
-            
-            // 2. පන්ති වර්ගය පරීක්ෂාව
             if (tuteClasses.length > 0) {
-              const hasClassAccess = tuteClasses.some(c => classes.includes(c));
+              const hasClassAccess = tuteClasses.some((c) => userClasses.includes(c));
               if (!hasClassAccess) return false;
             } else {
-              // 🔴 පරණ Marking Schemes නම්, ළමයාට Paper Class තිබිය යුතුමයි
-              if (!classes.includes('Paper')) return false;
+              if (!userClasses.includes('Paper')) return false;
             }
 
-            // 3. Private පරීක්ෂාව
             if (tute.isPrivate) {
               const allowed = tute.allowedStudents || [];
               if (!allowed.includes(userPhone)) return false;
@@ -60,151 +74,122 @@ export default function MarkingSchemesPage() {
 
             return true;
           });
-
-          setMarkings(markingSchemes);
-        } else {
+          setMarkings(filtered);
+        } else if (!cancelled) {
           setMarkings([]);
         }
       } catch (error) {
         console.error(error);
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     };
+
     fetchMarkings();
-  }, [router]);
+    return () => {
+      cancelled = true;
+    };
+  }, [user, userClasses]);
 
-  const handleLogout = (e) => {
-    e.preventDefault();
-    localStorage.removeItem('user');
-    router.push('/');
-  };
+  const visibleMarkings = useMemo(() => {
+    const term = searchTerm.trim().toLowerCase();
+    if (!term) return markings;
+    return markings.filter((m) => String(m.title || '').toLowerCase().includes(term));
+  }, [markings, searchTerm]);
 
-  const hasPaperAccess = userClasses.includes('Paper');
+  const cardBase = 'rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-white/10 shadow-sm';
 
   if (!loading && !hasPaperAccess) {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center p-6 text-center">
-        <div className="bg-white p-8 rounded-3xl shadow-sm border border-slate-100 max-w-md w-full">
-          <span className="text-6xl mb-4 block">🔒</span>
-          <h2 className="text-xl font-bold text-gray-800 mb-2">අවසර නැත</h2>
-          <p className="text-gray-500 text-sm mb-6">මෙම Marking Schemes නැරඹීමට ඔබට Paper Class සඳහා ලියාපදිංචි වීමට අවශ්‍ය වේ.</p>
-          <button onClick={() => router.push('/dashboard')} className="bg-purple-600 text-white px-6 py-3 rounded-xl font-bold hover:bg-purple-700 transition w-full">මුල් තිරයට යන්න</button>
+      <div className="flex items-center justify-center py-12">
+        <div className={`${cardBase} p-8 max-w-md w-full text-center`}>
+          <div className="w-14 h-14 mx-auto mb-4 rounded-2xl bg-amber-50 dark:bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center">
+            <Lock className="w-7 h-7" />
+          </div>
+          <h2 className="text-xl font-bold text-slate-900 dark:text-white mb-2">{L.lockedTitle}</h2>
+          <p className="text-sm text-slate-500 dark:text-slate-400 mb-6 leading-relaxed">{L.lockedSub}</p>
+          <button
+            type="button"
+            onClick={() => router.push('/dashboard')}
+            className={`w-full inline-flex items-center justify-center gap-2 text-white px-6 py-3 rounded-xl font-bold text-sm transition ${activeTheme.primaryBg}`}
+          >
+            <ArrowLeft className="w-4 h-4" /> {L.backHome}
+          </button>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="bg-gray-50 font-sans text-gray-800 flex h-screen overflow-hidden">
-      
-      <div className={`fixed inset-0 bg-black/50 z-40 md:hidden ${isSidebarOpen ? 'block' : 'hidden'}`} onClick={() => setIsSidebarOpen(false)}></div>
+    <div className="space-y-6 animate-fade-in">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white flex items-center gap-2.5">
+          <CheckCircle2 className="w-6 h-6 text-emerald-500" />
+          {L.pageTitle}
+        </h1>
 
-      <aside className={`w-64 bg-purple-900 text-white flex flex-col fixed inset-y-0 left-0 z-50 transform ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full'} md:translate-x-0 md:static transition-transform duration-300 shadow-2xl`}>
-        <div 
-          onClick={() => router.push('/')} 
-          className="p-6 border-b border-purple-800 font-bold text-xl tracking-wider cursor-pointer hover:opacity-80 transition"
-        >
-        YCS<span className="text-purple-300">Physics</span>
+        <div className="relative sm:w-64">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            placeholder={L.searchPlaceholder}
+            className={`w-full pl-9 pr-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-900 text-sm text-slate-900 dark:text-white placeholder-slate-400 outline-none focus:ring-2 transition ${activeTheme.ringFocus}`}
+          />
+        </div>
       </div>
-       <nav className="flex-1 p-4 space-y-2 overflow-y-auto custom-scrollbar">
-          <a href="#" onClick={(e) => { e.preventDefault(); router.push('/dashboard'); }} className="flex items-center space-x-3 hover:bg-purple-800 px-4 py-3 rounded-lg transition">
-            <span className="text-xl">🏠</span><span className="font-medium">මුල් තිරය</span>
-          </a>
-          
-          {(userClasses.includes('Theory') || userClasses.includes('Revision')) && (
-            <a href="#" onClick={(e) => { e.preventDefault(); router.push('/videos'); }} className="flex items-center space-x-3 hover:bg-purple-800 px-4 py-3 rounded-lg transition">
-              <span className="text-xl">📺</span><span className="font-medium">වීඩියෝ පාඩම්</span>
-            </a>
-          )}
 
-          <a href="#" onClick={(e) => { e.preventDefault(); router.push('/exam'); }} className="flex items-center space-x-3 hover:bg-purple-800 px-4 py-3 rounded-lg transition">
-            <span className="text-xl">💻</span><span className="font-medium">Online විභාග</span>
-          </a>
-          
-          <a href="#" onClick={(e) => { e.preventDefault(); router.push('/tutes'); }} className="flex items-center space-x-3 hover:bg-purple-800 px-4 py-3 rounded-lg transition">
-            <span className="text-xl">📚</span><span className="font-medium">නිබන්ධන</span>
-          </a>
-
-          {userClasses.includes('Paper') && (
-            <>
-              <a href="#" onClick={(e) => { e.preventDefault(); router.push('/paper-discussion'); }} className="flex items-center space-x-3 hover:bg-purple-800 px-4 py-3 rounded-lg transition">
-                <span className="text-xl">📝</span><span className="font-medium">Paper Discussions</span>
-              </a>
-              <a href="#" onClick={(e) => { e.preventDefault(); router.push('/marking'); }} className="flex items-center space-x-3 bg-purple-800 px-4 py-3 rounded-lg transition shadow-inner border border-purple-800/30">
-                <span className="text-xl">✅</span><span className="font-bold text-white">Marking Schemes</span>
-              </a>
-            </>
-          )}
-
-          <a href="#" onClick={(e) => { e.preventDefault(); router.push('/dashboard/marks'); }} className="flex items-center space-x-3 hover:bg-purple-800 px-4 py-3 rounded-lg transition">
-            <span className="text-xl">📊</span><span className="font-medium">ප්‍රගති වාර්තාව</span>
-          </a>
-          
-          <div className="pt-4 border-t border-purple-800/50 mt-4 mb-2"></div>
-          <a href="#" onClick={(e) => { e.preventDefault(); router.push('/settings'); }} className="flex items-center space-x-3 hover:bg-purple-800 px-4 py-3 rounded-lg transition">
-            <span className="text-xl">⚙️</span><span className="font-medium">සැකසුම්</span>
-          </a>
-        </nav>
-        <div className="p-4 border-t border-purple-800">
-          <button onClick={handleLogout} className="w-full flex items-center space-x-3 hover:bg-red-500/20 p-3 rounded-lg transition text-purple-200 hover:text-red-400">
-            <div className="w-8 h-8 rounded-full bg-purple-800 flex items-center justify-center text-white font-bold text-sm">
-              {userName.charAt(0)}
-            </div>
-            <span className="font-bold">Logout</span>
-          </button>
+      {loading ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {[1, 2, 3, 4].map((i) => (
+            <div key={i} className={`${cardBase} h-28 animate-pulse`} />
+          ))}
         </div>
-      </aside>
+      ) : visibleMarkings.length > 0 ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {visibleMarkings.map((mark) => (
+            <div
+              key={mark._id}
+              className={`${cardBase} p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:shadow-md transition`}
+            >
+              <div className="min-w-0 space-y-1.5">
+                <span className="text-[11px] font-bold uppercase px-2.5 py-0.5 rounded-full inline-block bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30">
+                  {L.badge}
+                </span>
+                <h3 className="text-base font-bold text-slate-900 dark:text-white leading-snug flex items-start gap-1.5">
+                  {mark.isPrivate && <Lock className="w-4 h-4 text-purple-500 shrink-0 mt-0.5" />}
+                  <span className="break-words">{mark.title}</span>
+                </h3>
+              </div>
 
-      <main className="flex-1 flex flex-col h-screen overflow-y-auto">
-        <header className="bg-white shadow-sm p-4 flex justify-between items-center sticky top-0 z-30 border-b border-gray-200">
-          <div className="flex items-center gap-4">
-            <button onClick={() => setIsSidebarOpen(true)} className="md:hidden p-2 text-slate-600 hover:bg-slate-100 rounded-lg transition">
-              <span className="text-2xl font-bold">☰</span>
-            </button>
-            <h1 className="text-xl font-extrabold text-slate-800 flex items-center gap-2">
-              <span className="text-2xl hidden sm:block">✅</span> Marking Schemes
-            </h1>
-          </div>
-          
-          <div className="flex items-center gap-3 bg-purple-50 px-4 py-2 rounded-full border border-purple-100">
-            <div className="text-right hidden sm:block">
-              <p className="font-bold text-sm text-purple-900">{userYear} A/L</p>
+              <a
+                href={mark.pdfUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold shadow-sm transition shrink-0"
+              >
+                <Download className="w-4 h-4" />
+                {L.download}
+              </a>
             </div>
-            <div className="w-8 h-8 rounded-full border-2 border-purple-500 overflow-hidden bg-purple-600 flex items-center justify-center font-bold text-white shadow-sm">
-              {avatar ? <img src={avatar} className="w-full h-full object-cover" /> : userName.charAt(0)}
-            </div>
-          </div>
-        </header>
-
-        <div className="p-4 md:p-8 pb-20 max-w-6xl mx-auto w-full">
-          {loading ? (
-             <div className="text-center mt-20 text-slate-500 font-bold text-lg animate-pulse">පූරණය වෙමින් පවතී... ⏳</div>
-          ) : markings.length > 0 ? (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 animate-fade-in">
-              {markings.map(mark => (
-                <div key={mark._id} className="bg-white p-6 rounded-3xl shadow-sm border border-slate-100 flex flex-col sm:flex-row justify-between items-start sm:items-center hover:shadow-md transition gap-4">
-                  <div>
-                    <span className="text-xs font-bold uppercase px-3 py-1 rounded-full mb-2 inline-block bg-green-100 text-green-700">
-                      MARKING SCHEME
-                    </span>
-                    <h3 className="text-lg font-bold text-gray-800 leading-tight">{mark.isPrivate ? '🔒 ' : ''}{mark.title}</h3>
-                  </div>
-                  <a href={mark.pdfUrl} target="_blank" rel="noopener noreferrer" className="bg-green-600 text-white px-6 py-3 rounded-xl font-bold hover:bg-green-700 transition shadow-sm border border-green-700 flex items-center gap-2 w-full sm:w-auto justify-center">
-                    <span>📥</span> Download
-                  </a>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="bg-white p-12 rounded-3xl shadow-sm border border-slate-100 text-center mt-10">
-              <span className="text-6xl block mb-4 opacity-50">📭</span>
-              <h2 className="text-xl font-bold text-slate-700">දැනට Marking Schemes කිසිවක් එක් කර නොමැත.</h2>
-              <p className="text-slate-500 mt-2">ඔබ අදාළ පන්ති වලට ඇතුළත් වී ඇත්දැයි පරීක්ෂා කරන්න.</p>
-            </div>
-          )}
+          ))}
         </div>
-      </main>
+      ) : (
+        <div className={`${cardBase} p-14 text-center`}>
+          <FolderOpen className="w-12 h-12 mx-auto mb-3 text-slate-300 dark:text-slate-700" />
+          <h2 className="text-lg font-bold text-slate-800 dark:text-white">{L.emptyTitle}</h2>
+          <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">{L.emptySub}</p>
+        </div>
+      )}
     </div>
+  );
+}
+
+export default function MarkingSchemesPage() {
+  return (
+    <StudentShell>
+      <MarkingSchemesContent />
+    </StudentShell>
   );
 }

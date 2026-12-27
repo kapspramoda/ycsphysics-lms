@@ -1,242 +1,290 @@
 "use client";
-import React, { useState, useEffect } from 'react';
-import { useRouter } from 'next/navigation';
-import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
+import React, { useState, useEffect, useMemo } from 'react';
+import {
+  LineChart,
+  Line,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  Legend,
+  ResponsiveContainer,
+} from 'recharts';
+import { BarChart3, TrendingUp, Trophy, Award, FileSpreadsheet, Medal } from 'lucide-react';
+import StudentShell, { useStudentUI } from '@/components/student/StudentShell';
+import { activeTheme } from '@/config/siteConfig';
 
-export default function StudentMarksPage() {
-  const router = useRouter();
+const TEXT = {
+  si: {
+    pageTitle: 'මගේ ප්‍රගති වාර්තාව',
+    emptyTitle: 'තවමත් ලකුණු ඇතුළත් කර නොමැත.',
+    emptySub: 'ප්‍රශ්න පත්‍ර සඳහා ලකුණු ඇතුළත් කළ පසු මෙහි ප්‍රස්තාරය දිස්වනු ඇත.',
+    kpiAvg: 'සාමාන්‍ය ලකුණු',
+    kpiBestScore: 'වැඩිම ලකුණ',
+    kpiBestRank: 'හොඳම ස්ථානය',
+    kpiTotal: 'මුළු පත්‍ර',
+    chartTitle: 'ලකුණු විචලනය',
+    myScore: 'මගේ ලකුණු',
+    classHighest: 'පන්තියේ වැඩිම ලකුණ',
+    tableTitle: 'සවිස්තරාත්මක ලකුණු සටහන',
+    colPaper: 'ප්‍රශ්න පත්‍රය',
+    colMyScore: 'මගේ ලකුණු',
+    colRank: 'ස්ථානය (Rank)',
+    colHighest: 'පන්තියේ වැඩිම',
+    colGap: 'පරතරය (Gap)',
+    highestBadge: 'Highest!',
+  },
+  en: {
+    pageTitle: 'My Progress Report',
+    emptyTitle: 'No marks recorded yet.',
+    emptySub: 'Your marks chart and rankings will appear here once papers are graded.',
+    kpiAvg: 'Average Score',
+    kpiBestScore: 'Best Score',
+    kpiBestRank: 'Best Rank',
+    kpiTotal: 'Total Papers',
+    chartTitle: 'Score Progression',
+    myScore: 'My Score',
+    classHighest: 'Class Highest',
+    tableTitle: 'Detailed Marks Breakdown',
+    colPaper: 'Paper Name',
+    colMyScore: 'My Score',
+    colRank: 'Rank',
+    colHighest: 'Class Highest',
+    colGap: 'Gap',
+    highestBadge: 'Highest!',
+  },
+};
+
+function StudentMarksContent() {
+  const { user, isDarkMode, lang } = useStudentUI();
+  const L = TEXT[lang === 'en' ? 'en' : 'si'];
+
   const [marksData, setMarksData] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [isAuthorized, setIsAuthorized] = useState(false);
-
-  // --- Sidebar සඳහා States ---
-  const [isSidebarOpen, setIsSidebarOpen] = useState(false);
-  const [userName, setUserName] = useState('');
-  const [avatar, setAvatar] = useState(null);
-  const [userClasses, setUserClasses] = useState([]); 
 
   useEffect(() => {
-    const storedUser = localStorage.getItem('user'); 
-    
-    if (!storedUser) {
-      router.push('/');
-    } else {
-      setIsAuthorized(true);
-      const userObj = JSON.parse(storedUser);
-      const userEmail = userObj.email;
-      
-      setUserName(userObj.name);
-      const storedAvatar = localStorage.getItem('userAvatar');
-      if (storedAvatar) setAvatar(storedAvatar);
+    if (!user) return;
+    let cancelled = false;
 
-      const classes = userObj.classTypes || ['Theory'];
-      setUserClasses(classes);
-
-      const fetchMarks = async () => {
-        try {
-          const res = await fetch(`/api/my-marks?email=${userEmail}`);
-          const data = await res.json();
-          if (data.marks) setMarksData(data.marks);
-        } catch (error) {
-          console.error(error);
-        } finally {
-          setLoading(false);
+    const fetchMarks = async () => {
+      setLoading(true);
+      const userEmail = user.email || user.username || '';
+      try {
+        const res = await fetch(`/api/my-marks?email=${encodeURIComponent(userEmail)}`, {
+          cache: 'no-store',
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!cancelled && Array.isArray(data.marks)) {
+          setMarksData(data.marks);
         }
-      };
+      } catch (error) {
+        console.error(error);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    };
 
-      fetchMarks();
-    }
-  }, [router]);
+    fetchMarks();
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
 
-  const handleLogout = (e) => {
-    e.preventDefault();
-    localStorage.removeItem('user');
-    router.push('/');
-  };
+  const summary = useMemo(() => {
+    if (!marksData.length) return { avg: 0, bestScore: 0, bestRank: null, count: 0 };
+    const scores = marksData.map((m) => Number(m.score || 0));
+    const ranks = marksData.map((m) => Number(m.rank)).filter((r) => r > 0);
+    return {
+      avg: Math.round(scores.reduce((a, b) => a + b, 0) / scores.length),
+      bestScore: Math.max(...scores),
+      bestRank: ranks.length > 0 ? Math.min(...ranks) : null,
+      count: marksData.length,
+    };
+  }, [marksData]);
 
-  if (!isAuthorized) {
-    return <div className="min-h-screen bg-slate-50 flex items-center justify-center font-bold text-purple-600">පරීක්ෂා කරමින් පවතී...</div>;
-  }
+  const cardBase = 'rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-white/10 shadow-sm';
+  const tickColor = isDarkMode ? '#94a3b8' : '#64748b';
+  const gridColor = isDarkMode ? '#1e293b' : '#f1f5f9';
 
   return (
-    <div className="bg-gray-50 font-sans text-gray-800 flex h-screen overflow-hidden">
-      
-      {/* Mobile Overlay */}
-      <div className={`fixed inset-0 bg-black/50 z-40 md:hidden ${isSidebarOpen ? 'block' : 'hidden'}`} onClick={() => setIsSidebarOpen(false)}></div>
+    <div className="space-y-6 animate-fade-in">
+      <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white flex items-center gap-2.5">
+        <BarChart3 className={`w-6 h-6 ${activeTheme.primaryText}`} />
+        {L.pageTitle}
+      </h1>
 
-      {/* Sidebar Navigation */}
-      <aside className={`w-64 bg-purple-900 text-white flex flex-col fixed inset-y-0 left-0 z-50 transform ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full'} md:translate-x-0 md:static transition-transform duration-300 shadow-2xl`}>
-        <div onClick={() => router.push('/')} className="p-6 border-b border-purple-800 font-bold text-xl tracking-wider cursor-pointer hover:opacity-80 transition">
-          YCS<span className="text-purple-300">Physics</span>
-        </div>
-        
-        <nav className="flex-1 p-4 space-y-2 overflow-y-auto custom-scrollbar">
-          <a href="#" onClick={(e) => { e.preventDefault(); router.push('/dashboard'); }} className="flex items-center space-x-3 hover:bg-purple-800 px-4 py-3 rounded-lg transition">
-            <span className="text-xl">🏠</span><span className="font-medium">මුල් තිරය</span>
-          </a>
-          
-          {(userClasses.includes('Theory') || userClasses.includes('Revision')) && (
-            <>
-              <a href="#" onClick={(e) => { e.preventDefault(); router.push('/videos'); }} className="flex items-center space-x-3 hover:bg-purple-800 px-4 py-3 rounded-lg transition">
-                <span className="text-xl">📺</span><span className="font-medium">වීඩියෝ පාඩම්</span>
-              </a>
-              <a href="#" onClick={(e) => { e.preventDefault(); router.push('/tutes'); }} className="flex items-center space-x-3 hover:bg-purple-800 px-4 py-3 rounded-lg transition">
-                <span className="text-xl">📚</span><span className="font-medium">නිබන්ධන</span>
-              </a>
-            </>
-          )}
-
-          <a href="#" onClick={(e) => { e.preventDefault(); router.push('/exam'); }} className="flex items-center space-x-3 hover:bg-purple-800 px-4 py-3 rounded-lg transition">
-            <span className="text-xl">💻</span><span className="font-medium">Online විභාග</span>
-          </a>
-
-          {userClasses.includes('Paper') && (
-            <>
-              <a href="#" onClick={(e) => { e.preventDefault(); router.push('/paper-discussion'); }} className="flex items-center space-x-3 hover:bg-purple-800 px-4 py-3 rounded-lg transition">
-                <span className="text-xl">📝</span><span className="font-medium">Paper Discussions</span>
-              </a>
-              <a href="#" onClick={(e) => { e.preventDefault(); router.push('/marking'); }} className="flex items-center space-x-3 hover:bg-purple-800 px-4 py-3 rounded-lg transition">
-                <span className="text-xl">✅</span><span className="font-medium">Marking Schemes</span>
-              </a>
-            </>
-          )}
-          
-          <a href="#" onClick={(e) => { e.preventDefault(); router.push('/dashboard/marks'); }} className="flex items-center space-x-3 bg-purple-800 px-4 py-3 rounded-lg transition shadow-inner border border-purple-800/30">
-            <span className="text-xl">📊</span><span className="font-bold text-white">ප්‍රගති වාර්තාව</span>
-          </a>
-          
-          <div className="pt-4 border-t border-purple-800/50 mt-4 mb-2"></div>
-
-          <a href="#" onClick={(e) => { e.preventDefault(); router.push('/settings'); }} className="flex items-center space-x-3 hover:bg-purple-800 px-4 py-3 rounded-lg transition">
-            <span className="text-xl">⚙️</span><span className="font-medium">සැකසුම්</span>
-          </a>
-        </nav>
-        
-        <div className="p-4 border-t border-purple-800">
-          <button onClick={handleLogout} className="w-full flex items-center space-x-3 hover:bg-red-500/20 p-3 rounded-lg transition text-purple-200 hover:text-red-400">
-            <div className="w-8 h-8 rounded-full bg-purple-800 flex items-center justify-center text-white font-bold text-sm">
-              {userName.charAt(0)}
-            </div>
-            <span className="font-bold">Logout</span>
-          </button>
-        </div>
-      </aside>
-
-      {/* Main Content Area */}
-      <main className="flex-1 flex flex-col h-screen overflow-y-auto">
-        <header className="bg-white shadow-sm p-4 flex justify-between items-center sticky top-0 z-30 border-b border-gray-200">
-          <div className="flex items-center gap-4">
-            <button onClick={() => setIsSidebarOpen(true)} className="md:hidden p-2 text-slate-600 hover:bg-slate-100 rounded-lg transition">
-              <span className="text-2xl font-bold">☰</span>
-            </button>
-            <h1 className="text-xl font-extrabold text-slate-800 flex items-center gap-2">
-              <span className="text-2xl hidden sm:block">📊</span> මගේ ප්‍රගතිය
-            </h1>
+      {loading ? (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            {[1, 2, 3, 4].map((i) => <div key={i} className={`${cardBase} h-24 animate-pulse`} />)}
           </div>
-          
-          <div className="flex items-center gap-3 bg-purple-50 px-4 py-2 rounded-full border border-purple-100">
-            <div className="text-right hidden sm:block">
-              <p className="font-bold text-sm text-purple-900">{userName}</p>
-            </div>
-            <div className="w-8 h-8 rounded-full border-2 border-purple-500 overflow-hidden bg-purple-600 flex items-center justify-center font-bold text-white shadow-sm">
-              {avatar ? <img src={avatar} className="w-full h-full object-cover" /> : userName.charAt(0)}
-            </div>
-          </div>
-        </header>
-
-        <div className="p-4 md:p-8 pb-20 max-w-6xl mx-auto w-full">
-          {loading ? (
-            <div className="text-center mt-20 text-slate-500 font-bold text-lg animate-pulse">ලකුණු පූරණය වෙමින් පවතී... ⏳</div>
-          ) : marksData.length === 0 ? (
-            <div className="bg-white p-12 rounded-3xl shadow-sm border border-slate-100 text-center mt-10">
-              <span className="text-6xl block mb-4 opacity-50">📭</span>
-              <h2 className="text-xl font-bold text-slate-700">තවමත් ලකුණු ඇතුළත් කර නොමැත.</h2>
-              <p className="text-slate-500 mt-2">ප්‍රශ්න පත්‍ර සඳහා ලකුණු ඇතුළත් කළ පසු මෙහි ප්‍රස්තාරය දිස්වනු ඇත.</p>
-            </div>
-          ) : (
-            <div className="space-y-8 animate-fade-in">
-              
-              {/* Line Graph Card */}
-              <div className="bg-white p-6 md:p-8 rounded-3xl shadow-md border border-slate-100">
-                <h2 className="text-lg font-bold text-slate-800 mb-6 border-b pb-4 flex items-center gap-2">
-                  <span className="text-purple-500">📈</span> ලකුණු විචලනය
-                </h2>
-                <div className="h-[300px] sm:h-[350px] w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <LineChart data={marksData} margin={{ top: 5, right: 20, left: -20, bottom: 5 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
-                      <XAxis dataKey="paperName" tick={{ fill: '#64748b', fontSize: 12 }} axisLine={false} tickLine={false} />
-                      <YAxis domain={[0, 100]} tick={{ fill: '#64748b', fontSize: 12 }} axisLine={false} tickLine={false} />
-                      <Tooltip contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)' }} />
-                      <Legend verticalAlign="top" height={36} wrapperStyle={{ fontWeight: 'bold', fontSize: '14px' }}/>
-                      <Line type="monotone" dataKey="score" name="මගේ ලකුණු" stroke="#2563eb" strokeWidth={4} dot={{ r: 5, fill: '#2563eb', strokeWidth: 2, stroke: '#fff' }} activeDot={{ r: 8 }} />
-                      <Line type="monotone" dataKey="highestScore" name="පන්තියේ වැඩිම ලකුණ" stroke="#16a34a" strokeWidth={2} strokeDasharray="5 5" dot={{ r: 3, fill: '#16a34a' }} />
-                    </LineChart>
-                  </ResponsiveContainer>
-                </div>
+          <div className={`${cardBase} h-80 animate-pulse`} />
+        </div>
+      ) : marksData.length === 0 ? (
+        <div className={`${cardBase} p-14 text-center`}>
+          <FileSpreadsheet className="w-12 h-12 mx-auto mb-3 text-slate-300 dark:text-slate-700" />
+          <h2 className="text-lg font-bold text-slate-800 dark:text-white">{L.emptyTitle}</h2>
+          <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">{L.emptySub}</p>
+        </div>
+      ) : (
+        <>
+          {/* Summary KPI Strip */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className={`${cardBase} p-4 sm:p-5`}>
+              <div className="flex items-center justify-between mb-1.5">
+                <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">{L.kpiAvg}</span>
+                <TrendingUp className={`w-4 h-4 ${activeTheme.primaryText}`} />
               </div>
+              <p className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white">{summary.avg}%</p>
+            </div>
+            <div className={`${cardBase} p-4 sm:p-5`}>
+              <div className="flex items-center justify-between mb-1.5">
+                <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">{L.kpiBestScore}</span>
+                <Award className="w-4 h-4 text-emerald-500" />
+              </div>
+              <p className="text-2xl sm:text-3xl font-black text-emerald-600 dark:text-emerald-400">{summary.bestScore}%</p>
+            </div>
+            <div className={`${cardBase} p-4 sm:p-5`}>
+              <div className="flex items-center justify-between mb-1.5">
+                <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">{L.kpiBestRank}</span>
+                <Trophy className="w-4 h-4 text-amber-500" />
+              </div>
+              <p className="text-2xl sm:text-3xl font-black text-amber-600 dark:text-amber-400">
+                {summary.bestRank ? `#${summary.bestRank}` : '—'}
+              </p>
+            </div>
+            <div className={`${cardBase} p-4 sm:p-5`}>
+              <div className="flex items-center justify-between mb-1.5">
+                <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">{L.kpiTotal}</span>
+                <FileSpreadsheet className="w-4 h-4 text-sky-500" />
+              </div>
+              <p className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white">{summary.count}</p>
+            </div>
+          </div>
 
-              {/* Marks Table Card */}
-              <div className="bg-white rounded-3xl shadow-md border border-slate-100 overflow-hidden">
-                <div className="bg-purple-50 border-b border-purple-100 p-5">
-                  <h2 className="text-lg font-bold text-purple-900 flex items-center gap-2">
-                    <span>📝</span> සවිස්තරාත්මක ලකුණු සටහන
-                  </h2>
-                </div>
-                <div className="overflow-x-auto p-4 custom-scrollbar">
-                  <table className="w-full text-left border-collapse min-w-[650px]">
-                    <thead>
-                      <tr className="bg-slate-100 text-slate-600 text-sm uppercase tracking-wider">
-                        <th className="p-4 rounded-tl-xl w-12 text-center">#</th>
-                        <th className="p-4">ප්‍රශ්න පත්‍රය</th>
-                        <th className="p-4 text-center">මගේ ලකුණු</th>
-                        {/* 🔴 අලුත්: ස්ථානය තීරුව */}
-                        <th className="p-4 text-center text-blue-600">ස්ථානය (Rank)</th>
-                        <th className="p-4 text-center text-green-700">පන්තියේ වැඩිම ලකුණ</th>
-                        <th className="p-4 rounded-tr-xl text-center">පරතරය (Gap)</th>
+          {/* Line Chart */}
+          <section className={`${cardBase} p-5 sm:p-6`}>
+            <h2 className="text-base font-bold text-slate-900 dark:text-white mb-5 pb-3 border-b border-slate-200/80 dark:border-white/10 flex items-center gap-2">
+              <TrendingUp className={`w-4 h-4 ${activeTheme.primaryText}`} />
+              {L.chartTitle}
+            </h2>
+            <div className="h-[300px] sm:h-[340px] w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart data={marksData} margin={{ top: 5, right: 20, left: -20, bottom: 5 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke={gridColor} vertical={false} />
+                  <XAxis dataKey="paperName" tick={{ fill: tickColor, fontSize: 12 }} axisLine={false} tickLine={false} />
+                  <YAxis domain={[0, 100]} tick={{ fill: tickColor, fontSize: 12 }} axisLine={false} tickLine={false} />
+                  <Tooltip
+                    contentStyle={{
+                      borderRadius: '12px',
+                      border: isDarkMode ? '1px solid rgba(255,255,255,0.1)' : 'none',
+                      backgroundColor: isDarkMode ? '#0f172a' : '#ffffff',
+                      color: isDarkMode ? '#f8fafc' : '#0f172a',
+                      boxShadow: '0 8px 20px -4px rgb(0 0 0 / 0.2)',
+                    }}
+                  />
+                  <Legend verticalAlign="top" height={36} wrapperStyle={{ fontWeight: 'bold', fontSize: '13px' }} />
+                  <Line
+                    type="monotone"
+                    dataKey="score"
+                    name={L.myScore}
+                    stroke={activeTheme.accentHex}
+                    strokeWidth={3.5}
+                    dot={{ r: 5, fill: activeTheme.accentHex, strokeWidth: 2, stroke: '#fff' }}
+                    activeDot={{ r: 7 }}
+                  />
+                  <Line
+                    type="monotone"
+                    dataKey="highestScore"
+                    name={L.classHighest}
+                    stroke="#10b981"
+                    strokeWidth={2}
+                    strokeDasharray="5 5"
+                    dot={{ r: 3, fill: '#10b981' }}
+                  />
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+          </section>
+
+          {/* Detailed Table */}
+          <section className={`${cardBase} overflow-hidden`}>
+            <div className="p-4 sm:p-5 border-b border-slate-200/80 dark:border-white/10 bg-slate-50/70 dark:bg-slate-800/40">
+              <h2 className="text-base font-bold text-slate-900 dark:text-white">{L.tableTitle}</h2>
+            </div>
+            <div className="overflow-x-auto custom-scrollbar">
+              <table className="w-full text-left border-collapse min-w-[620px] text-sm">
+                <thead className="bg-slate-50 dark:bg-slate-800/60 text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  <tr>
+                    <th className="py-3.5 px-4 w-12 text-center">#</th>
+                    <th className="py-3.5 px-4">{L.colPaper}</th>
+                    <th className="py-3.5 px-4 text-center">{L.colMyScore}</th>
+                    <th className="py-3.5 px-4 text-center">{L.colRank}</th>
+                    <th className="py-3.5 px-4 text-center">{L.colHighest}</th>
+                    <th className="py-3.5 px-4 text-center">{L.colGap}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-white/5">
+                  {marksData.map((mark, idx) => {
+                    const gap = Number(mark.highestScore || 0) - Number(mark.score || 0);
+                    const rankColor =
+                      mark.rank === 1
+                        ? 'text-amber-500'
+                        : mark.rank === 2
+                        ? 'text-slate-400'
+                        : mark.rank === 3
+                        ? 'text-orange-500'
+                        : 'text-indigo-600 dark:text-indigo-400';
+
+                    return (
+                      <tr key={mark._id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition">
+                        <td className="py-3.5 px-4 text-center font-bold text-slate-400">{idx + 1}</td>
+                        <td className="py-3.5 px-4 font-bold text-slate-900 dark:text-white">{mark.paperName}</td>
+                        <td className="py-3.5 px-4 text-center">
+                          <span className={`text-lg font-black ${mark.score >= 75 ? 'text-emerald-600 dark:text-emerald-400' : mark.score >= 50 ? 'text-amber-500' : 'text-rose-500'}`}>
+                            {mark.score}%
+                          </span>
+                        </td>
+                        <td className={`py-3.5 px-4 text-center font-extrabold text-base ${rankColor}`}>
+                          {mark.rank <= 3 ? (
+                            <span className="inline-flex items-center gap-1">
+                              <Medal className="w-4 h-4" /> #{mark.rank}
+                            </span>
+                          ) : (
+                            `#${mark.rank}`
+                          )}
+                        </td>
+                        <td className="py-3.5 px-4 text-center font-bold text-emerald-600 dark:text-emerald-400">
+                          {mark.highestScore}%
+                        </td>
+                        <td className="py-3.5 px-4 text-center">
+                          {gap <= 0 ? (
+                            <span className="inline-flex items-center gap-1 bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 px-2.5 py-0.5 rounded-full font-bold text-xs">
+                              <Trophy className="w-3 h-3" /> {L.highestBadge}
+                            </span>
+                          ) : (
+                            <span className="bg-rose-50 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 px-2.5 py-0.5 rounded-full font-bold text-xs">
+                              -{gap}%
+                            </span>
+                          )}
+                        </td>
                       </tr>
-                    </thead>
-                    <tbody>
-                      {marksData.map((mark, idx) => {
-                        const gap = mark.highestScore - mark.score;
-                        return (
-                          <tr key={mark._id} className="border-b hover:bg-slate-50 transition border-slate-100">
-                            <td className="p-4 text-center font-bold text-slate-400">{idx + 1}</td>
-                            <td className="p-4 font-bold text-slate-800 text-base">{mark.paperName}</td>
-                            <td className="p-4 text-center">
-                              <span className={`text-xl font-black ${mark.score >= 75 ? 'text-purple-600' : mark.score >= 50 ? 'text-amber-500' : 'text-red-500'}`}>
-                                {mark.score}%
-                              </span>
-                            </td>
-                            {/* 🔴 අලුත්: Rank එක පෙන්වීම */}
-                            <td className="p-4 text-center font-bold text-lg text-blue-600">
-                              {mark.rank === 1 ? <span title="පළමු ස්ථානය">🥇 1</span> : 
-                               mark.rank === 2 ? <span title="දෙවන ස්ථානය">🥈 2</span> : 
-                               mark.rank === 3 ? <span title="තෙවන ස්ථානය">🥉 3</span> : 
-                               mark.rank}
-                            </td>
-                            <td className="p-4 text-center font-black text-lg text-green-600">
-                              {mark.highestScore}%
-                            </td>
-                            <td className="p-4 text-center">
-                              {gap === 0 ? (
-                                <span className="bg-green-100 text-green-700 px-3 py-1 rounded-full font-bold text-sm">🏆 Highest!</span>
-                              ) : (
-                                <span className="bg-red-50 text-red-500 px-3 py-1 rounded-full font-bold text-sm">-{gap}</span>
-                              )}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
-          )}
-        </div>
-      </main>
+          </section>
+        </>
+      )}
     </div>
+  );
+}
+
+export default function StudentMarksPage() {
+  return (
+    <StudentShell>
+      <StudentMarksContent />
+    </StudentShell>
   );
 }

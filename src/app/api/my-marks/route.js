@@ -1,58 +1,139 @@
 import { NextResponse } from 'next/server';
 import connectToDatabase from '@/lib/mongodb';
 import mongoose from 'mongoose';
+import { requireRole } from '@/lib/auth';
 
-// 🔴 අලුත් දත්ත වහාම පෙන්වීමට Cache වීම සම්පූර්ණයෙන්ම නවතාලීම
 export const dynamic = 'force-dynamic';
 
 const MarkSchema = new mongoose.Schema({
-  email: String,
-  paperName: String,
-  score: Number,
+  email: { type: String, required: true, trim: true },
+  paperName: { type: String, required: true, trim: true },
+  score: { type: Number, required: true },
+  examType: { type: String, default: 'Physical', trim: true },
+  alYear: { type: String, default: '', trim: true },
+  date: { type: Date, default: Date.now },
+}, { strict: false });
+
+MarkSchema.index({ email: 1, date: -1 });
+MarkSchema.index({ paperName: 1, alYear: 1, score: -1 });
+
+const UserSchema = new mongoose.Schema({
+  name: String,
+  nic: { type: String, default: '' },
+  studentId: { type: String, default: '' },
+  username: { type: String },
+  email: { type: String },
+  password: String,
   alYear: String,
-  createdAt: { type: Date, default: Date.now }
+  center: { type: String, default: 'Online' },
+  classTypes: { type: [String] },
+  status: { type: String, default: 'Active' },
+  role: { type: String, default: 'Student' },
+  mustChangePassword: { type: Boolean, default: false },
 }, { strict: false });
 
 const Mark = mongoose.models.Mark || mongoose.model('Mark', MarkSchema);
+const User = mongoose.models.User || mongoose.model('User', UserSchema);
+
+const NO_STORE_HEADERS = { 'Cache-Control': 'private, no-store' };
 
 export async function GET(req) {
   try {
-    const { searchParams } = new URL(req.url);
-    const email = searchParams.get('email');
-    
-    if (!email) return NextResponse.json({ message: 'Email is required' }, { status: 400 });
+    const { session, errorResponse } = await requireRole(req, ['Student', 'Admin', 'Editor']);
+    if (errorResponse) return errorResponse;
 
     await connectToDatabase();
 
-    // 1. සිසුවාගේ සියලුම ලකුණු ලබාගැනීම (පිළිවෙළට පෙන්වීමට _id: 1 භාවිතා කරයි)
-    const myMarks = await Mark.find({ email }).sort({ _id: 1 }).lean();
+    let targetEmail = '';
+    if (session.role === 'Student') {
+      if (!mongoose.Types.ObjectId.isValid(session.sub)) {
+        return NextResponse.json({ message: 'වලංගු නොවන සැසියකි.' }, { status: 401 });
+      }
+      const liveUser = await User.findById(session.sub, { status: 1, email: 1, username: 1 }).lean();
+      if (!liveUser || liveUser.status === 'Inactive') {
+        return NextResponse.json(
+          { message: 'ඔබගේ ගිණුම අක්‍රිය කර ඇත. කරුණාකර පන්ති භාරව කටයුතු කරන්නා අමතන්න.' },
+          { status: 403 }
+        );
+      }
+      // Student query param ?email= සම්පූර්ණයෙන් නොසලකා හරියි
+      targetEmail = String(liveUser.email || liveUser.username || session.email || '').trim();
+    } else {
+      const { searchParams } = new URL(req.url);
+      targetEmail = String(searchParams.get('email') || '').trim();
+      if (!targetEmail) {
+        return NextResponse.json({ message: 'Email/Phone is required' }, { status: 400 });
+      }
+    }
 
-    // 2. එක් එක් ප්‍රශ්න පත්‍රය සඳහා Rank එක සහ වැඩිම ලකුණ ගණනය කිරීම
-    const enhancedMarks = await Promise.all(myMarks.map(async (mark) => {
-      
-      // මෙම ප්‍රශ්න පත්‍රයට අදාළව සියලුම සිසුන්ගේ ලකුණු පිළිවෙළට (අවරෝහණ - වැඩිම ලකුණේ සිට අඩුම ලකුණට) ලබාගැනීම
-      const allMarksForPaper = await Mark.find({ paperName: mark.paperName, alYear: mark.alYear })
-                                         .sort({ score: -1 })
-                                         .lean();
-      
-      // පන්තියේ වැඩිම ලකුණ ලබා ගැනීම
-      const highestScore = allMarksForPaper.length > 0 ? allMarksForPaper[0].score : mark.score;
-      
-      // ලැයිස්තුවේ සිසුවා ඉන්නා ස්ථානය (Index) සොයාගෙන එයට 1ක් එකතු කිරීම (Rank)
-      const rankIndex = allMarksForPaper.findIndex(m => m.email === email);
-      const rank = rankIndex !== -1 ? rankIndex + 1 : '-';
+    // 1. සිසුවාගේ සියලුම ලකුණු (Query #1)
+    const myMarks = await Mark.find({ email: targetEmail }).sort({ _id: 1 }).lean();
+    if (myMarks.length === 0) {
+      return NextResponse.json({ marks: [] }, { status: 200, headers: NO_STORE_HEADERS });
+    }
+
+    // 2. අදාළ papers වල score arrays එකවර ලබා ගැනීම (Query #2 — N+1 වෙනුවට)
+    const uniquePaperConditions = new Map();
+    for (const m of myMarks) {
+      const yr = String(m.alYear ?? '').trim();
+      const key = `${m.paperName}||${yr}`;
+      if (!uniquePaperConditions.has(key)) {
+        uniquePaperConditions.set(
+          key,
+          yr
+            ? { paperName: m.paperName, alYear: yr }
+            : { paperName: m.paperName, alYear: { $in: [null, ''] } }
+        );
+      }
+    }
+
+    // අනෙක් ළමයින්ගේ email/name DB එකෙන් ගන්නේම නැත (score පමණි)
+    const allPaperRows = await Mark.find(
+      { $or: Array.from(uniquePaperConditions.values()) },
+      { paperName: 1, alYear: 1, score: 1, _id: 0 }
+    ).lean();
+
+    const scoresByPaper = new Map();
+    for (const row of allPaperRows) {
+      const yr = String(row.alYear ?? '').trim();
+      const key = `${row.paperName}||${yr}`;
+      let list = scoresByPaper.get(key);
+      if (!list) {
+        list = [];
+        scoresByPaper.set(key, list);
+      }
+      const numScore = Number(row.score);
+      if (Number.isFinite(numScore)) {
+        list.push(numScore);
+      }
+    }
+
+    for (const list of scoresByPaper.values()) {
+      list.sort((a, b) => b - a);
+    }
+
+    const enhancedMarks = myMarks.map((mark) => {
+      const yr = String(mark.alYear ?? '').trim();
+      const key = `${mark.paperName}||${yr}`;
+      const scores = scoresByPaper.get(key) || [];
+      const myScore = Number(mark.score);
+      const highestScore = scores.length > 0 ? scores[0] : (Number.isFinite(myScore) ? myScore : 0);
+      // Tie-aware competition rank (උදා: 95, 95, 90 -> 1, 1, 3)
+      const rank = Number.isFinite(myScore) && scores.length > 0
+        ? scores.filter((s) => s > myScore).length + 1
+        : '-';
 
       return {
         ...mark,
         highestScore,
-        rank // 🔴 Rank එක Frontend එකට යැවීම
+        rank,
+        totalStudents: scores.length,
       };
-    }));
+    });
 
-    return NextResponse.json({ marks: enhancedMarks }, { status: 200 });
-    
+    return NextResponse.json({ marks: enhancedMarks }, { status: 200, headers: NO_STORE_HEADERS });
   } catch (error) {
-    console.error("My Marks GET Error:", error);
+    console.error('My Marks GET Error:', error);
     return NextResponse.json({ message: 'දෝෂයක් මතු විය.' }, { status: 500 });
   }
 }
