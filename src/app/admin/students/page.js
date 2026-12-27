@@ -1,5 +1,6 @@
 "use client";
-import React, { useState, useEffect, useMemo, useCallback, Suspense } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef, Suspense } from 'react';
+import { QRCodeCanvas } from 'qrcode.react';
 import { useSearchParams } from 'next/navigation';
 import {
   Chart as ChartJS,
@@ -405,6 +406,7 @@ const isValidNicFormat = (nic) => {
 function StudentsPageContent() {
   const searchParams = useSearchParams();
   const { isDarkMode, toast, confirmAction, lang } = useAdminUI();
+  const idCardQrRef = useRef(null);
   const L = TEXT[lang === 'en' ? 'en' : 'si'];
 
   const defaultCohort = siteConfig.defaultCohorts?.[0] || '2027';
@@ -1185,8 +1187,23 @@ function StudentsPageContent() {
     }
   };
 
+  const downloadStudentQr = (student) => {
+    const canvas = idCardQrRef.current?.querySelector('canvas');
+    if (!canvas) return;
+    const qrVal = String(student.studentId || student.email || 'student').trim();
+    const url = canvas.toDataURL('image/png');
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${siteConfig.brandShortCode || 'LMS'}-QR-${qrVal}.png`;
+    link.click();
+    toast('QR කේතය Download කරගත්තා.', 'success');
+  };
+
   const printStudentIdCard = (student) => {
-    const win = window.open('', '_blank', 'width=440,height=580');
+    const canvas = idCardQrRef.current?.querySelector('canvas');
+    const qrDataUrl = canvas ? canvas.toDataURL('image/png') : '';
+
+    const win = window.open('', '_blank', 'width=440,height=660');
     if (!win) {
       toast(L.popupBlocked, 'error');
       return;
@@ -1200,15 +1217,16 @@ function StudentsPageContent() {
 <style>
   body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: #f1f5f9; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; padding: 16px; }
   .card { width: 340px; background: #0f172a; color: #f8fafc; border-radius: 20px; overflow: hidden; box-shadow: 0 20px 45px rgba(15,23,42,0.25); }
-  .top { background: ${escapeHtml(activeTheme.accentHex)}; padding: 20px; text-align: center; }
+  .top { background: ${escapeHtml(activeTheme.accentHex)}; padding: 18px; text-align: center; }
   .brand { font-size: 18px; font-weight: 800; letter-spacing: 0.4px; margin: 0; }
   .sub { font-size: 11px; opacity: 0.9; margin: 4px 0 0; }
-  .body { padding: 24px 20px; text-align: center; }
-  .avatar { width: 64px; height: 64px; margin: 0 auto 12px; border-radius: 16px; background: rgba(255,255,255,0.12); display: flex; align-items: center; justify-content: center; font-size: 26px; font-weight: 800; }
-  .name { font-size: 20px; font-weight: 800; margin: 0 0 6px; }
-  .idbox { display: inline-block; margin: 8px 0 14px; padding: 8px 18px; border-radius: 10px; background: #1e293b; border: 1px solid #334155; font-family: ui-monospace, monospace; font-size: 22px; font-weight: 800; letter-spacing: 2px; color: #fbbf24; }
-  .meta { font-size: 13px; color: #cbd5e1; margin: 5px 0; }
-  .badges { font-size: 12px; font-weight: 700; color: #a5b4fc; margin-top: 10px; }
+  .body { padding: 20px; text-align: center; }
+  .name { font-size: 19px; font-weight: 800; margin: 0 0 6px; }
+  .idbox { display: inline-block; margin: 6px 0 12px; padding: 6px 16px; border-radius: 10px; background: #1e293b; border: 1px solid #334155; font-family: ui-monospace, monospace; font-size: 20px; font-weight: 800; letter-spacing: 2px; color: #fbbf24; }
+  .qrbox { display: inline-block; background: #ffffff; padding: 10px; border-radius: 14px; margin: 8px 0 12px; }
+  .qrbox img { display: block; width: 140px; height: 140px; }
+  .meta { font-size: 13px; color: #cbd5e1; margin: 4px 0; }
+  .badges { font-size: 12px; font-weight: 700; color: #a5b4fc; margin-top: 8px; }
   .foot { border-top: 1px solid #1e293b; padding: 10px; text-align: center; font-size: 10px; color: #94a3b8; }
   @media print { body { background: #fff; } .card { box-shadow: none; border: 1px solid #cbd5e1; } }
 </style>
@@ -1220,11 +1238,10 @@ function StudentsPageContent() {
       <p class="sub">OFFICIAL STUDENT ID CARD</p>
     </div>
     <div class="body">
-      <div class="avatar">${escapeHtml((student.name || 'S').charAt(0).toUpperCase())}</div>
       <h2 class="name">${escapeHtml(student.name)}</h2>
       <div class="idbox">#${escapeHtml(student.studentId || 'PENDING')}</div>
-      <p class="meta">${escapeHtml(L.cohortLabel)}: <strong>${escapeHtml(student.alYear)}</strong></p>
-      <p class="meta">${escapeHtml(L.centerLabel)}: <strong>${escapeHtml(student.center)}</strong></p>
+      ${qrDataUrl ? `<div class="qrbox"><img src="${qrDataUrl}" alt="QR Code" /></div>` : ''}
+      <p class="meta">${escapeHtml(L.cohortLabel)}: <strong>${escapeHtml(student.alYear)}</strong> · <strong>${escapeHtml(student.center)}</strong></p>
       <p class="meta">WhatsApp: <strong>${escapeHtml(student.email)}</strong></p>
       ${classesText ? `<p class="badges">${escapeHtml(classesText)}</p>` : ''}
     </div>
@@ -1967,7 +1984,7 @@ function StudentsPageContent() {
                               <button
                                 type="button"
                                 onClick={() => setIdCardStudent(s)}
-                                title="ID Card"
+                                title="ID Card & QR"
                                 className="p-1.5 rounded-lg text-slate-400 hover:text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-500/10 transition"
                               >
                                 <CreditCard className="w-4 h-4" />
@@ -2064,7 +2081,7 @@ function StudentsPageContent() {
 
                       <div className="flex items-center justify-end gap-1.5 pt-2 border-t border-slate-200/60 dark:border-white/5">
                         <button type="button" onClick={() => setIdCardStudent(s)} className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-500/10 transition inline-flex items-center gap-1">
-                          <CreditCard className="w-3.5 h-3.5" /> ID
+                          <CreditCard className="w-3.5 h-3.5" /> ID / QR
                         </button>
                         <button type="button" onClick={() => openEditModal(s)} className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-500/10 transition inline-flex items-center gap-1">
                           <Pencil className="w-3.5 h-3.5" /> Edit
@@ -2418,14 +2435,26 @@ function StudentsPageContent() {
                 <p className="text-[10px] uppercase tracking-widest opacity-90">Student ID Card</p>
               </div>
               <div className="p-5 text-center space-y-2">
-                <div className="w-14 h-14 mx-auto rounded-2xl bg-white/10 flex items-center justify-center text-xl font-bold">
-                  {(idCardStudent.name || 'S').charAt(0).toUpperCase()}
-                </div>
                 <p className="font-bold text-lg leading-tight">{idCardStudent.name}</p>
-                <div className="inline-block px-4 py-1.5 rounded-lg bg-slate-900 border border-slate-700 font-mono text-lg font-bold tracking-widest text-amber-400">
+                <div className="inline-block px-4 py-1 rounded-lg bg-slate-900 border border-slate-700 font-mono text-base font-bold tracking-widest text-amber-400">
                   #{idCardStudent.studentId || 'PENDING'}
                 </div>
-                <p className="text-xs text-slate-300">
+
+                {/* Auto-Generated QR Code */}
+                <div className="pt-1 flex justify-center">
+                  <div ref={idCardQrRef} className="p-2.5 bg-white rounded-xl shadow-inner inline-block">
+                    <QRCodeCanvas
+                      value={String(idCardStudent.studentId || idCardStudent.email || '').trim()}
+                      size={136}
+                      level="H"
+                      includeMargin={true}
+                      bgColor="#ffffff"
+                      fgColor="#0f172a"
+                    />
+                  </div>
+                </div>
+
+                <p className="text-xs text-slate-300 pt-1">
                   {idCardStudent.alYear} · {idCardStudent.center}
                 </p>
                 <p className="text-xs text-slate-400 font-mono">{idCardStudent.email}</p>
@@ -2446,14 +2475,21 @@ function StudentsPageContent() {
               <button
                 type="button"
                 onClick={() => printStudentIdCard(idCardStudent)}
-                className={`flex-1 inline-flex items-center justify-center gap-2 py-2.5 rounded-xl text-white text-sm font-bold transition ${activeTheme.primaryBg}`}
+                className={`flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-white text-xs font-bold transition ${activeTheme.primaryBg}`}
               >
-                <Printer className="w-4 h-4" /> {L.printIdCard}
+                <Printer className="w-4 h-4" /> Print ID
+              </button>
+              <button
+                type="button"
+                onClick={() => downloadStudentQr(idCardStudent)}
+                className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition"
+              >
+                <Download className="w-4 h-4" /> Save QR
               </button>
               <button
                 type="button"
                 onClick={() => setIdCardStudent(null)}
-                className="px-4 py-2.5 rounded-xl border border-slate-200 dark:border-white/10 text-sm font-semibold text-slate-700 dark:text-slate-200"
+                className="px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-white/10 text-xs font-semibold text-slate-700 dark:text-slate-200"
               >
                 {L.close}
               </button>

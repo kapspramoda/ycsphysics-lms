@@ -1,6 +1,7 @@
 "use client";
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useRouter } from 'next/navigation';
+import { QRCodeCanvas } from 'qrcode.react';
 import {
   Chart as ChartJS,
   CategoryScale,
@@ -44,8 +45,10 @@ import {
   MapPin,
   ExternalLink,
   CheckSquare,
+  Download,
 } from 'lucide-react';
 import StudentShell, { useStudentUI } from '@/components/student/StudentShell';
+import StudentQRCard from '@/components/student/StudentQRCard';
 import { siteConfig, activeTheme } from '@/config/siteConfig';
 
 ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Title, Tooltip, Legend, Filler);
@@ -110,6 +113,7 @@ const DASH_TEXT = {
     pause: 'නවත්වන්න',
     reset: 'Reset',
     idModalTitle: 'OFFICIAL STUDENT ID CARD',
+    saveQr: 'Save QR',
     close: 'වසන්න',
   },
   en: {
@@ -171,6 +175,7 @@ const DASH_TEXT = {
     pause: 'Pause',
     reset: 'Reset',
     idModalTitle: 'OFFICIAL STUDENT ID CARD',
+    saveQr: 'Save QR',
     close: 'Close',
   },
 };
@@ -178,7 +183,6 @@ const DASH_TEXT = {
 function getDaysUntilExam(alYear) {
   const yr = parseInt(String(alYear || '').replace(/\D/g, ''), 10);
   if (!yr || yr < 2024) return null;
-  // Standard Sri Lankan A/L target date (August 1 of exam year)
   const target = new Date(yr, 7, 1);
   const now = new Date();
   const diff = Math.ceil((target.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
@@ -193,6 +197,7 @@ function StudentDashboardContent() {
   const [todos, setTodos] = useState([]);
   const [newTodo, setNewTodo] = useState('');
   const [showIdModal, setShowIdModal] = useState(false);
+  const idCardQrRef = useRef(null);
 
   // Pomodoro Timer (25 mins = 1500s)
   const [timeLeft, setTimeLeft] = useState(25 * 60);
@@ -205,6 +210,17 @@ function StudentDashboardContent() {
   const [attendanceStats, setAttendanceStats] = useState({ present: 0, total: 0 });
   const [myClasses, setMyClasses] = useState([]);
   const [latestUploads, setLatestUploads] = useState([]);
+
+  const downloadMyQr = () => {
+    const canvas = idCardQrRef.current?.querySelector('canvas');
+    if (!canvas) return;
+    const qrVal = String(user?.studentId || user?.email || user?.username || 'student').trim();
+    const url = canvas.toDataURL('image/png');
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${siteConfig.brandShortCode || 'LMS'}-QR-${qrVal}.png`;
+    link.click();
+  };
 
   // Load & Persist Todos
   useEffect(() => {
@@ -944,14 +960,17 @@ function StudentDashboardContent() {
         </section>
       </div>
 
-      {/* Digital Student ID Card Modal */}
+      {/* Student Digital QR Card */}
+      <StudentQRCard />
+
+      {/* Digital Student ID Card Modal (with QR Code) */}
       {showIdModal && (
         <div
           className="fixed inset-0 z-[110] bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4"
           onClick={() => setShowIdModal(false)}
         >
           <div
-            className="w-full max-w-sm rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 shadow-2xl p-5 animate-fade-in"
+            className="w-full max-w-sm rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 shadow-2xl p-5 animate-fade-in max-h-[92dvh] overflow-y-auto custom-scrollbar"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="rounded-2xl bg-slate-950 text-white overflow-hidden border border-white/10">
@@ -967,7 +986,7 @@ function StudentDashboardContent() {
                 <p className="text-[10px] uppercase tracking-widest opacity-90">{L.idModalTitle}</p>
               </div>
               <div className="p-5 text-center space-y-2">
-                <div className="w-16 h-16 mx-auto rounded-2xl bg-white/10 overflow-hidden flex items-center justify-center text-2xl font-bold">
+                <div className="w-14 h-14 mx-auto rounded-2xl bg-white/10 overflow-hidden flex items-center justify-center text-xl font-bold">
                   {avatar ? (
                     <img src={avatar} alt={user.name} className="w-full h-full object-cover" />
                   ) : (
@@ -975,10 +994,25 @@ function StudentDashboardContent() {
                   )}
                 </div>
                 <p className="font-bold text-lg leading-tight">{user.name}</p>
-                <div className="inline-block px-4 py-1.5 rounded-lg bg-slate-900 border border-slate-700 font-mono text-lg font-bold tracking-widest text-amber-400">
+                <div className="inline-block px-4 py-1 rounded-lg bg-slate-900 border border-slate-700 font-mono text-base font-bold tracking-widest text-amber-400">
                   #{user.studentId || 'PENDING'}
                 </div>
-                <p className="text-xs text-slate-300">
+
+                {/* Auto-Generated QR Code */}
+                <div className="pt-1 flex justify-center">
+                  <div ref={idCardQrRef} className="p-2.5 bg-white rounded-xl shadow-inner inline-block">
+                    <QRCodeCanvas
+                      value={String(user.studentId || user.email || user.username || '').trim()}
+                      size={136}
+                      level="H"
+                      includeMargin={true}
+                      bgColor="#ffffff"
+                      fgColor="#0f172a"
+                    />
+                  </div>
+                </div>
+
+                <p className="text-xs text-slate-300 pt-1">
                   {user.alYear} · {user.center || 'Online'}
                 </p>
                 <p className="text-xs text-slate-400 font-mono">{user.email || user.username}</p>
@@ -995,13 +1029,22 @@ function StudentDashboardContent() {
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setShowIdModal(false)}
-              className="w-full mt-4 py-2.5 rounded-xl border border-slate-200 dark:border-white/10 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition flex items-center justify-center gap-1.5"
-            >
-              <X className="w-4 h-4" /> {L.close}
-            </button>
+            <div className="flex items-center gap-2 mt-4">
+              <button
+                type="button"
+                onClick={downloadMyQr}
+                className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold transition"
+              >
+                <Download className="w-4 h-4" /> {L.saveQr}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowIdModal(false)}
+                className="flex-1 py-2.5 rounded-xl border border-slate-200 dark:border-white/10 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition flex items-center justify-center gap-1.5"
+              >
+                <X className="w-4 h-4" /> {L.close}
+              </button>
+            </div>
           </div>
         </div>
       )}
