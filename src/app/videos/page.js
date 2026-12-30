@@ -92,7 +92,7 @@ function VideoLessonsContent() {
     }
   }, []);
 
-  // Sync with real browser fullscreen state (hides sidebar/navbar automatically)
+  // Sync with real browser fullscreen state
   useEffect(() => {
     const onFsChange = () => {
       const active = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
@@ -218,7 +218,6 @@ function VideoLessonsContent() {
     }
   };
 
-  // Poll currentTime/duration smoothly so seek bar & clock stay in sync
   useEffect(() => {
     if (!currentVideo) return;
     const id = setInterval(() => {
@@ -354,7 +353,7 @@ function VideoLessonsContent() {
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
         {/* Left: Video Player & Controls */}
-        <div className="lg:col-span-2 space-y-4">
+        <div className="lg:col-span-2 min-w-0 space-y-4">
           {loading ? (
             <div className={`${cardBase} p-16 text-center flex flex-col items-center justify-center`}>
               <div
@@ -365,13 +364,13 @@ function VideoLessonsContent() {
             </div>
           ) : currentVideo ? (
             <div className="space-y-4">
-              {/* Secured Video Frame (Native Fullscreen Target) */}
+              {/* Secured Video Frame */}
               <div
                 ref={videoContainerRef}
                 className={
                   isFullscreen
                     ? 'bg-black w-screen h-[100dvh] flex flex-col justify-between select-none overflow-hidden'
-                    : 'aspect-video w-full bg-black relative rounded-2xl overflow-hidden shadow-lg select-none border border-slate-200/80 dark:border-white/10'
+                    : 'w-full aspect-video bg-black relative rounded-2xl overflow-hidden shadow-lg select-none border border-slate-200/80 dark:border-white/10'
                 }
                 onContextMenu={(e) => e.preventDefault()}
               >
@@ -386,26 +385,39 @@ function VideoLessonsContent() {
                   </button>
                 )}
 
-                {/* Center 16:9 wrapper so video is never cropped/shifted */}
-                <div className="relative flex-1 min-h-0 w-full bg-black flex items-center justify-center overflow-hidden">
-                  {/* Thin top title mask (non-cropping) */}
+                <div className="relative flex-1 min-h-0 w-full h-full bg-black overflow-hidden">
+                  {/* Top title mask */}
                   <div className="absolute top-0 inset-x-0 h-9 z-20 bg-gradient-to-b from-black/90 to-transparent pointer-events-none flex items-center px-4 pr-14">
                     <span className="text-white/75 text-xs font-bold truncate max-w-md">
                       {currentVideo.title}
                     </span>
                   </div>
 
-                  {/* Thin bottom-right brand mask */}
+                  {/* Bottom brand mask */}
                   <div className="absolute bottom-0 inset-x-0 h-9 z-20 bg-gradient-to-t from-black/90 to-transparent pointer-events-none flex items-center justify-end px-4">
                     <span className="text-[11px] font-bold text-slate-300/80">
                       {siteConfig.brandName}
                     </span>
                   </div>
 
+                  {/* Click-Shield Overlay: blocks YouTube links/watermarks, toggles Play/Pause */}
+                  <button
+                    type="button"
+                    onClick={togglePlay}
+                    aria-label={isPlaying ? L.pause : L.play}
+                    className="absolute inset-0 z-10 w-full h-full cursor-pointer bg-transparent focus:outline-none group flex items-center justify-center"
+                  >
+                    {!isPlaying && (
+                      <span className="w-16 h-16 rounded-full bg-black/70 text-white flex items-center justify-center shadow-lg border border-white/20">
+                        <Play className="w-7 h-7 fill-white ml-0.5" />
+                      </span>
+                    )}
+                  </button>
+
                   <iframe
                     ref={playerRef}
                     onLoad={onIframeLoad}
-                    className="w-full h-full border-0"
+                    className="w-full h-full border-0 pointer-events-none"
                     src={getSecuredVideoUrl(currentVideo.youtubeId)}
                     title={currentVideo.title}
                     allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
