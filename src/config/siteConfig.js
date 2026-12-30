@@ -90,7 +90,7 @@ export const siteConfig = {
     image: '/teacher.jpg', // public/teacher.jpg
     nameSi: 'යශේන් සේනානායක',
     nameEn: 'Yshen Sananayake',
-    qualification: 'BSc (Hons) Engineering (UG) — University of Moratuwa',
+    qualification: 'BSc (Hons) Engineering  — University of Moratuwa',
     bioSi:
       'මතුගම ආනන්ද ශාස්ත්‍රාලයෙන් උසස් පෙළ හදාරා මොරටුව විශ්වවිද්‍යාලයේ ඉංජිනේරු පීඨයේ දැනට ඉගෙනුම ලබන, වසර ගණනක ඉගැන්වීමේ අත්දැකීම් සහිත දක්ෂ තරුණ ගුරුවරයෙකි. භෞතික විද්‍යාව සරලව හා තර්කානුකූලව සිසුන්ට අවබෝධ කරවමින් විශිෂ්ට ප්‍රතිඵල කරා යොමු කරයි.',
     bioEn:

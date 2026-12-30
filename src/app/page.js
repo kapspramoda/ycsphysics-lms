@@ -77,7 +77,7 @@ const FALLBACK_COURSES = [
     title: "2029 THEORY",
     day: "සඳුදා",
     time: "පෙ.ව 8:00 - පෙ.ව 10:30",
-    center: "සියොකෙම් - කළුතර",
+    center: "රසාන්යා - කළුතර",
     isHot: true,
   },
 ];
