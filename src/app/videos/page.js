@@ -1,5 +1,5 @@
 "use client";
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import {
   Play,
   Pause,
@@ -74,8 +74,9 @@ function VideoLessonsContent() {
   const [loading, setLoading] = useState(true);
   const [selectedLesson, setSelectedLesson] = useState('All');
 
-  // Custom YouTube Player Controls
+  const videoContainerRef = useRef(null);
   const playerRef = useRef(null);
+
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
   const [volumeLevel, setVolumeLevel] = useState(100);
@@ -91,6 +92,20 @@ function VideoLessonsContent() {
     }
   }, []);
 
+  // Sync with real browser fullscreen state (hides sidebar/navbar automatically)
+  useEffect(() => {
+    const onFsChange = () => {
+      const active = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+      setIsFullscreen(active);
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    document.addEventListener('webkitfullscreenchange', onFsChange);
+    return () => {
+      document.removeEventListener('fullscreenchange', onFsChange);
+      document.removeEventListener('webkitfullscreenchange', onFsChange);
+    };
+  }, []);
+
   useEffect(() => {
     if (!user) return;
     let cancelled = false;
@@ -99,10 +114,15 @@ function VideoLessonsContent() {
       setLoading(true);
       try {
         const year = user.alYear || 'All';
-        const classes = Array.isArray(user.classTypes) && user.classTypes.length > 0 ? user.classTypes : ['Theory'];
+        const classes =
+          Array.isArray(user.classTypes) && user.classTypes.length > 0
+            ? user.classTypes
+            : ['Theory'];
         const userEmail = user.email || user.username || '';
 
-        const response = await fetch(`/api/videos?year=${encodeURIComponent(year)}`, { cache: 'no-store' });
+        const response = await fetch(`/api/videos?year=${encodeURIComponent(year)}`, {
+          cache: 'no-store',
+        });
         const data = await response.json().catch(() => ({}));
 
         if (!cancelled && Array.isArray(data.videos) && data.videos.length > 0) {
@@ -110,7 +130,10 @@ function VideoLessonsContent() {
             if (video.videoType === 'PaperDiscussion') return false;
 
             if (video.isPrivate) {
-              if (!Array.isArray(video.allowedStudents) || !video.allowedStudents.includes(userEmail)) {
+              if (
+                !Array.isArray(video.allowedStudents) ||
+                !video.allowedStudents.includes(userEmail)
+              ) {
                 return false;
               }
             }
@@ -177,8 +200,17 @@ function VideoLessonsContent() {
   const getSecuredVideoUrl = (ytId) => {
     if (!ytId) return '';
     const originParam = origin ? `&origin=${encodeURIComponent(origin)}` : '';
-    return `https://www.youtube.com/embed/${ytId}?autoplay=1&rel=0&modestbranding=1&showinfo=0&controls=0&disablekb=1&iv_load_policy=3&fs=0&enablejsapi=1${originParam}`;
+    return `https://www.youtube-nocookie.com/embed/${ytId}?autoplay=1&rel=0&modestbranding=1&showinfo=0&controls=0&disablekb=1&iv_load_policy=3&fs=0&playsinline=1&enablejsapi=1${originParam}`;
   };
+
+  const sendYouTubeCommand = useCallback((func, args = []) => {
+    if (playerRef.current?.contentWindow) {
+      playerRef.current.contentWindow.postMessage(
+        JSON.stringify({ event: 'command', func, args }),
+        '*'
+      );
+    }
+  }, []);
 
   const onIframeLoad = () => {
     if (playerRef.current?.contentWindow) {
@@ -186,16 +218,20 @@ function VideoLessonsContent() {
     }
   };
 
-  const sendYouTubeCommand = (func, args = []) => {
-    if (playerRef.current?.contentWindow) {
-      playerRef.current.contentWindow.postMessage(
-        JSON.stringify({ event: 'command', func, args }),
-        '*'
-      );
-    }
-  };
+  // Poll currentTime/duration smoothly so seek bar & clock stay in sync
+  useEffect(() => {
+    if (!currentVideo) return;
+    const id = setInterval(() => {
+      sendYouTubeCommand('getCurrentTime');
+      sendYouTubeCommand('getDuration');
+    }, 1000);
+    return () => clearInterval(id);
+  }, [currentVideo, sendYouTubeCommand]);
 
-  const togglePlay = () => sendYouTubeCommand(isPlaying ? 'pauseVideo' : 'playVideo');
+  const togglePlay = () => {
+    sendYouTubeCommand(isPlaying ? 'pauseVideo' : 'playVideo');
+    setIsPlaying((p) => !p);
+  };
   const skipForward = () => sendYouTubeCommand('seekTo', [currentTime + 10, true]);
   const skipBackward = () => sendYouTubeCommand('seekTo', [Math.max(currentTime - 10, 0), true]);
 
@@ -241,26 +277,42 @@ function VideoLessonsContent() {
     }
   };
 
-  const toggleFullScreen = () => {
-    if (!isFullscreen) {
-      setIsFullscreen(true);
-      try {
-        if (screen.orientation?.lock) screen.orientation.lock('landscape').catch(() => {});
-      } catch {
-        // ignore
+  const toggleFullScreen = async () => {
+    const el = videoContainerRef.current;
+    try {
+      if (!document.fullscreenElement && !document.webkitFullscreenElement) {
+        if (el?.requestFullscreen) {
+          await el.requestFullscreen();
+        } else if (el?.webkitRequestFullscreen) {
+          el.webkitRequestFullscreen();
+        } else {
+          setIsFullscreen(true);
+        }
+        try {
+          if (screen.orientation?.lock) await screen.orientation.lock('landscape');
+        } catch {
+          // ignore
+        }
+      } else {
+        if (document.exitFullscreen) {
+          await document.exitFullscreen();
+        } else if (document.webkitExitFullscreen) {
+          document.webkitExitFullscreen();
+        }
+        setIsFullscreen(false);
+        try {
+          if (screen.orientation?.unlock) screen.orientation.unlock();
+        } catch {
+          // ignore
+        }
       }
-    } else {
-      setIsFullscreen(false);
-      try {
-        if (screen.orientation?.unlock) screen.orientation.unlock();
-      } catch {
-        // ignore
-      }
+    } catch {
+      setIsFullscreen((f) => !f);
     }
   };
 
   const formatTime = (timeInSeconds) => {
-    if (!timeInSeconds || isNaN(timeInSeconds)) return '0:00';
+    if (!timeInSeconds || Number.isNaN(timeInSeconds)) return '0:00';
     const m = Math.floor(timeInSeconds / 60);
     const s = Math.floor(timeInSeconds % 60);
     return `${m}:${s < 10 ? '0' : ''}${s}`;
@@ -280,7 +332,8 @@ function VideoLessonsContent() {
   );
 
   const progressPercent = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
-  const cardBase = 'rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-white/10 shadow-sm';
+  const cardBase =
+    'rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-white/10 shadow-sm';
 
   return (
     <div className="space-y-6 animate-fade-in">
@@ -291,7 +344,9 @@ function VideoLessonsContent() {
           {L.pageTitle}
         </h1>
         {user?.alYear && (
-          <span className={`text-xs font-bold px-3 py-1 rounded-full border ${activeTheme.primarySoftBg} ${activeTheme.primaryText} ${activeTheme.primaryBorder}`}>
+          <span
+            className={`text-xs font-bold px-3 py-1 rounded-full border ${activeTheme.primarySoftBg} ${activeTheme.primaryText} ${activeTheme.primaryBorder}`}
+          >
             {user.alYear}
           </span>
         )}
@@ -310,11 +365,12 @@ function VideoLessonsContent() {
             </div>
           ) : currentVideo ? (
             <div className="space-y-4">
-              {/* Secured Video Frame */}
+              {/* Secured Video Frame (Native Fullscreen Target) */}
               <div
+                ref={videoContainerRef}
                 className={
                   isFullscreen
-                    ? 'fixed inset-0 z-[99999] bg-black w-screen h-[100dvh] flex flex-col justify-between select-none overflow-hidden'
+                    ? 'bg-black w-screen h-[100dvh] flex flex-col justify-between select-none overflow-hidden'
                     : 'aspect-video w-full bg-black relative rounded-2xl overflow-hidden shadow-lg select-none border border-slate-200/80 dark:border-white/10'
                 }
                 onContextMenu={(e) => e.preventDefault()}
@@ -323,22 +379,25 @@ function VideoLessonsContent() {
                   <button
                     type="button"
                     onClick={toggleFullScreen}
-                    className="fixed top-4 right-4 z-[100000] bg-white/20 p-2 rounded-full text-white hover:bg-white/40 border border-white/30 backdrop-blur-sm transition"
+                    className="fixed top-4 right-4 z-50 bg-white/20 p-2 rounded-full text-white hover:bg-white/40 border border-white/30 backdrop-blur-sm transition"
                     aria-label="Exit fullscreen"
                   >
                     <X className="w-5 h-5" />
                   </button>
                 )}
 
+                {/* Center 16:9 wrapper so video is never cropped/shifted */}
                 <div className="relative flex-1 min-h-0 w-full bg-black flex items-center justify-center overflow-hidden">
-                  <div className="absolute top-0 left-0 w-full h-12 md:h-14 z-[99] bg-black pointer-events-auto flex items-center px-4 md:px-5 pr-14">
-                    <span className="text-white/70 text-xs font-bold truncate max-w-xs md:max-w-lg">
+                  {/* Thin top title mask (non-cropping) */}
+                  <div className="absolute top-0 inset-x-0 h-9 z-20 bg-gradient-to-b from-black/90 to-transparent pointer-events-none flex items-center px-4 pr-14">
+                    <span className="text-white/75 text-xs font-bold truncate max-w-md">
                       {currentVideo.title}
                     </span>
                   </div>
 
-                  <div className="absolute bottom-0 left-0 w-full h-12 md:h-14 z-[99] bg-black pointer-events-auto flex items-center justify-end px-4 md:px-5">
-                    <span className="text-[10px] md:text-xs font-bold text-slate-400">
+                  {/* Thin bottom-right brand mask */}
+                  <div className="absolute bottom-0 inset-x-0 h-9 z-20 bg-gradient-to-t from-black/90 to-transparent pointer-events-none flex items-center justify-end px-4">
+                    <span className="text-[11px] font-bold text-slate-300/80">
                       {siteConfig.brandName}
                     </span>
                   </div>
@@ -346,19 +405,20 @@ function VideoLessonsContent() {
                   <iframe
                     ref={playerRef}
                     onLoad={onIframeLoad}
-                    className="w-full h-full z-0 pointer-events-auto"
+                    className="w-full h-full border-0"
                     src={getSecuredVideoUrl(currentVideo.youtubeId)}
                     title={currentVideo.title}
-                    frameBorder="0"
-                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
                   />
                 </div>
 
                 {/* Fullscreen Controls */}
                 {isFullscreen && (
-                  <div className="w-full bg-black border-t border-white/15 px-3 py-2.5 md:px-6 md:py-3 z-[100000] flex flex-col gap-2.5 shrink-0">
+                  <div className="w-full bg-black border-t border-white/15 px-3 py-2.5 md:px-6 md:py-3 z-30 flex flex-col gap-2.5 shrink-0">
                     <div className="flex items-center gap-3 w-full">
-                      <span className="text-xs font-bold w-10 text-right text-slate-300 font-mono">{formatTime(currentTime)}</span>
+                      <span className="text-xs font-bold w-10 text-right text-slate-300 font-mono">
+                        {formatTime(currentTime)}
+                      </span>
                       <input
                         type="range"
                         min="0"
@@ -370,41 +430,83 @@ function VideoLessonsContent() {
                         }}
                         className="flex-1 h-2 rounded-lg appearance-none cursor-pointer accent-red-600 focus:outline-none"
                       />
-                      <span className="text-xs font-bold w-10 text-slate-300 font-mono">{formatTime(duration)}</span>
+                      <span className="text-xs font-bold w-10 text-slate-300 font-mono">
+                        {formatTime(duration)}
+                      </span>
                     </div>
 
                     <div className="flex items-center justify-between gap-2 flex-wrap">
                       <div className="flex items-center gap-2 flex-wrap">
                         <div className="flex items-center rounded-xl border border-slate-700 bg-slate-900 overflow-hidden">
-                          <button type="button" onClick={togglePlay} className="px-3 py-2 text-indigo-400 hover:bg-slate-800 transition" title={isPlaying ? L.pause : L.play}>
+                          <button
+                            type="button"
+                            onClick={togglePlay}
+                            className="px-3 py-2 text-indigo-400 hover:bg-slate-800 transition"
+                            title={isPlaying ? L.pause : L.play}
+                          >
                             {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
                           </button>
-                          <button type="button" onClick={skipBackward} className="px-2.5 py-2 text-slate-300 hover:bg-slate-800 border-l border-slate-700 transition" title={L.back10}>
+                          <button
+                            type="button"
+                            onClick={skipBackward}
+                            className="px-2.5 py-2 text-slate-300 hover:bg-slate-800 border-l border-slate-700 transition"
+                            title={L.back10}
+                          >
                             <RotateCcw className="w-4 h-4" />
                           </button>
-                          <button type="button" onClick={skipForward} className="px-2.5 py-2 text-slate-300 hover:bg-slate-800 border-l border-slate-700 transition" title={L.forward10}>
+                          <button
+                            type="button"
+                            onClick={skipForward}
+                            className="px-2.5 py-2 text-slate-300 hover:bg-slate-800 border-l border-slate-700 transition"
+                            title={L.forward10}
+                          >
                             <RotateCw className="w-4 h-4" />
                           </button>
                         </div>
-                        <button type="button" onClick={toggleSpeed} className="px-3 py-2 rounded-xl border border-slate-700 bg-slate-900 text-amber-400 hover:bg-slate-800 font-bold text-xs transition" title={L.speedTitle}>
+                        <button
+                          type="button"
+                          onClick={toggleSpeed}
+                          className="px-3 py-2 rounded-xl border border-slate-700 bg-slate-900 text-amber-400 hover:bg-slate-800 font-bold text-xs transition"
+                          title={L.speedTitle}
+                        >
                           {playbackRate}x
                         </button>
                       </div>
 
                       <div className="flex items-center gap-2 flex-wrap">
                         <div className="flex items-center rounded-xl border border-slate-700 bg-slate-900 overflow-hidden">
-                          <button type="button" onClick={handleVolumeDown} className="px-2.5 py-2 text-slate-300 hover:bg-slate-800 transition">
+                          <button
+                            type="button"
+                            onClick={handleVolumeDown}
+                            className="px-2.5 py-2 text-slate-300 hover:bg-slate-800 transition"
+                          >
                             <Minus className="w-4 h-4" />
                           </button>
-                          <button type="button" onClick={handleToggleMute} className="px-2.5 py-2 border-x border-slate-700 hover:bg-slate-800 transition">
-                            {isMuted ? <VolumeX className="w-4 h-4 text-rose-500" /> : <Volume2 className="w-4 h-4 text-indigo-400" />}
+                          <button
+                            type="button"
+                            onClick={handleToggleMute}
+                            className="px-2.5 py-2 border-x border-slate-700 hover:bg-slate-800 transition"
+                          >
+                            {isMuted ? (
+                              <VolumeX className="w-4 h-4 text-rose-500" />
+                            ) : (
+                              <Volume2 className="w-4 h-4 text-indigo-400" />
+                            )}
                           </button>
-                          <button type="button" onClick={handleVolumeUp} className="px-2.5 py-2 text-slate-300 hover:bg-slate-800 transition">
+                          <button
+                            type="button"
+                            onClick={handleVolumeUp}
+                            className="px-2.5 py-2 text-slate-300 hover:bg-slate-800 transition"
+                          >
                             <Plus className="w-4 h-4" />
                           </button>
                         </div>
 
-                        <button type="button" onClick={toggleFullScreen} className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 text-white hover:bg-slate-800 px-3 py-2 text-xs font-bold transition">
+                        <button
+                          type="button"
+                          onClick={toggleFullScreen}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 text-white hover:bg-slate-800 px-3 py-2 text-xs font-bold transition"
+                        >
                           <Minimize2 className="w-4 h-4" /> {L.exitFullScreen}
                         </button>
                       </div>
@@ -426,7 +528,9 @@ function VideoLessonsContent() {
                     value={currentTime}
                     onChange={handleSeek}
                     style={{
-                      background: `linear-gradient(to right, #dc2626 ${progressPercent}%, ${isDarkMode ? '#334155' : '#e2e8f0'} ${progressPercent}%)`,
+                      background: `linear-gradient(to right, #dc2626 ${progressPercent}%, ${
+                        isDarkMode ? '#334155' : '#e2e8f0'
+                      } ${progressPercent}%)`,
                     }}
                     className="flex-1 h-2 rounded-lg appearance-none cursor-pointer accent-red-600 focus:outline-none"
                   />
@@ -438,35 +542,75 @@ function VideoLessonsContent() {
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-2 flex-wrap">
                     <div className="flex items-center rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-slate-800 overflow-hidden">
-                      <button type="button" onClick={togglePlay} className={`px-3.5 py-2.5 hover:bg-slate-200/70 dark:hover:bg-slate-700 transition ${activeTheme.primaryText}`} title={isPlaying ? L.pause : L.play}>
+                      <button
+                        type="button"
+                        onClick={togglePlay}
+                        className={`px-3.5 py-2.5 hover:bg-slate-200/70 dark:hover:bg-slate-700 transition ${activeTheme.primaryText}`}
+                        title={isPlaying ? L.pause : L.play}
+                      >
                         {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
                       </button>
-                      <button type="button" onClick={skipBackward} className="px-3 py-2.5 border-l border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-700 transition" title={L.back10}>
+                      <button
+                        type="button"
+                        onClick={skipBackward}
+                        className="px-3 py-2.5 border-l border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-700 transition"
+                        title={L.back10}
+                      >
                         <RotateCcw className="w-4 h-4" />
                       </button>
-                      <button type="button" onClick={skipForward} className="px-3 py-2.5 border-l border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-700 transition" title={L.forward10}>
+                      <button
+                        type="button"
+                        onClick={skipForward}
+                        className="px-3 py-2.5 border-l border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-700 transition"
+                        title={L.forward10}
+                      >
                         <RotateCw className="w-4 h-4" />
                       </button>
                     </div>
-                    <button type="button" onClick={toggleSpeed} className="px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-slate-800 text-amber-600 dark:text-amber-400 hover:bg-slate-100 dark:hover:bg-slate-700 font-bold text-xs transition" title={L.speedTitle}>
+                    <button
+                      type="button"
+                      onClick={toggleSpeed}
+                      className="px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-slate-800 text-amber-600 dark:text-amber-400 hover:bg-slate-100 dark:hover:bg-slate-700 font-bold text-xs transition"
+                      title={L.speedTitle}
+                    >
                       {playbackRate}x Speed
                     </button>
                   </div>
 
                   <div className="flex items-center gap-2 flex-wrap">
                     <div className="flex items-center rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-slate-800 overflow-hidden">
-                      <button type="button" onClick={handleVolumeDown} className="px-2.5 py-2.5 text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-700 transition">
+                      <button
+                        type="button"
+                        onClick={handleVolumeDown}
+                        className="px-2.5 py-2.5 text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-700 transition"
+                      >
                         <Minus className="w-4 h-4" />
                       </button>
-                      <button type="button" onClick={handleToggleMute} className="px-2.5 py-2.5 border-x border-slate-200 dark:border-white/10 hover:bg-slate-200/70 dark:hover:bg-slate-700 transition">
-                        {isMuted ? <VolumeX className="w-4 h-4 text-rose-500" /> : <Volume2 className={`w-4 h-4 ${activeTheme.primaryText}`} />}
+                      <button
+                        type="button"
+                        onClick={handleToggleMute}
+                        className="px-2.5 py-2.5 border-x border-slate-200 dark:border-white/10 hover:bg-slate-200/70 dark:hover:bg-slate-700 transition"
+                      >
+                        {isMuted ? (
+                          <VolumeX className="w-4 h-4 text-rose-500" />
+                        ) : (
+                          <Volume2 className={`w-4 h-4 ${activeTheme.primaryText}`} />
+                        )}
                       </button>
-                      <button type="button" onClick={handleVolumeUp} className="px-2.5 py-2.5 text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-700 transition">
+                      <button
+                        type="button"
+                        onClick={handleVolumeUp}
+                        className="px-2.5 py-2.5 text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-700 transition"
+                      >
                         <Plus className="w-4 h-4" />
                       </button>
                     </div>
 
-                    <button type="button" onClick={toggleFullScreen} className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-slate-800 px-3.5 py-2.5 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition">
+                    <button
+                      type="button"
+                      onClick={toggleFullScreen}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-slate-800 px-3.5 py-2.5 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition"
+                    >
                       <Maximize2 className="w-4 h-4" /> {L.fullScreen}
                     </button>
 
@@ -515,7 +659,9 @@ function VideoLessonsContent() {
           ) : (
             <div className={`${cardBase} p-16 text-center`}>
               <Film className="w-12 h-12 mx-auto mb-3 text-slate-300 dark:text-slate-700" />
-              <h3 className="text-lg font-bold text-slate-800 dark:text-white mb-1">{L.noVideosTitle}</h3>
+              <h3 className="text-lg font-bold text-slate-800 dark:text-white mb-1">
+                {L.noVideosTitle}
+              </h3>
               <p className="text-sm text-slate-500 dark:text-slate-400">{L.noVideosSub}</p>
             </div>
           )}
@@ -525,7 +671,9 @@ function VideoLessonsContent() {
         {videos.length > 0 && (
           <div className="space-y-4">
             <div className={`${cardBase} p-4`}>
-              <label className={`block text-[11px] font-bold uppercase tracking-wider mb-2 ${activeTheme.primaryText}`}>
+              <label
+                className={`block text-[11px] font-bold uppercase tracking-wider mb-2 ${activeTheme.primaryText}`}
+              >
                 {L.filterLabel}
               </label>
               <select
@@ -547,7 +695,9 @@ function VideoLessonsContent() {
                   <Film className={`w-4 h-4 ${activeTheme.primaryText}`} />
                   {L.playlistTitle}
                 </h3>
-                <span className={`text-xs font-bold px-2 py-0.5 rounded-full border ${activeTheme.primarySoftBg} ${activeTheme.primaryText} ${activeTheme.primaryBorder}`}>
+                <span
+                  className={`text-xs font-bold px-2 py-0.5 rounded-full border ${activeTheme.primarySoftBg} ${activeTheme.primaryText} ${activeTheme.primaryBorder}`}
+                >
                   {filteredVideos.length}
                 </span>
               </div>
@@ -580,8 +730,16 @@ function VideoLessonsContent() {
                       </div>
 
                       <div className="flex-1 min-w-0 flex flex-col justify-center">
-                        <h4 className={`text-xs line-clamp-2 leading-snug flex items-start gap-1 ${isActive ? `font-bold ${activeTheme.primaryText}` : 'font-semibold text-slate-800 dark:text-slate-100'}`}>
-                          {video.isPrivate && <Lock className="w-3 h-3 text-purple-500 shrink-0 mt-0.5" />}
+                        <h4
+                          className={`text-xs line-clamp-2 leading-snug flex items-start gap-1 ${
+                            isActive
+                              ? `font-bold ${activeTheme.primaryText}`
+                              : 'font-semibold text-slate-800 dark:text-slate-100'
+                          }`}
+                        >
+                          {video.isPrivate && (
+                            <Lock className="w-3 h-3 text-purple-500 shrink-0 mt-0.5" />
+                          )}
                           <span>{video.title}</span>
                         </h4>
                         <span className="text-[10px] mt-1 font-semibold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 w-fit">
