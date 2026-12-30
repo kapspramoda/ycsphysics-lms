@@ -83,6 +83,13 @@ function VideoLessonsContent() {
   const [duration, setDuration] = useState(0);
   const [playbackRate, setPlaybackRate] = useState(1);
   const [isPlaying, setIsPlaying] = useState(true);
+  const [origin, setOrigin] = useState('');
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      setOrigin(window.location.origin);
+    }
+  }, []);
 
   useEffect(() => {
     if (!user) return;
@@ -141,6 +148,7 @@ function VideoLessonsContent() {
 
   useEffect(() => {
     const handleMessage = (event) => {
+      if (typeof event.data !== 'string') return;
       try {
         const data = JSON.parse(event.data);
         if (data.event === 'infoDelivery' && data.info) {
@@ -168,7 +176,8 @@ function VideoLessonsContent() {
 
   const getSecuredVideoUrl = (ytId) => {
     if (!ytId) return '';
-    return `https://www.youtube.com/embed/${ytId}?autoplay=1&rel=0&modestbranding=1&showinfo=0&controls=0&disablekb=1&iv_load_policy=3&fs=0&enablejsapi=1`;
+    const originParam = origin ? `&origin=${encodeURIComponent(origin)}` : '';
+    return `https://www.youtube.com/embed/${ytId}?autoplay=1&rel=0&modestbranding=1&showinfo=0&controls=0&disablekb=1&iv_load_policy=3&fs=0&enablejsapi=1${originParam}`;
   };
 
   const onIframeLoad = () => {
@@ -305,7 +314,7 @@ function VideoLessonsContent() {
               <div
                 className={
                   isFullscreen
-                    ? 'fixed inset-0 z-[99999] bg-black w-screen h-[100dvh] flex flex-col justify-center select-none'
+                    ? 'fixed inset-0 z-[99999] bg-black w-screen h-[100dvh] flex flex-col justify-between select-none overflow-hidden'
                     : 'aspect-video w-full bg-black relative rounded-2xl overflow-hidden shadow-lg select-none border border-slate-200/80 dark:border-white/10'
                 }
                 onContextMenu={(e) => e.preventDefault()}
@@ -314,22 +323,22 @@ function VideoLessonsContent() {
                   <button
                     type="button"
                     onClick={toggleFullScreen}
-                    className="absolute top-4 right-4 z-[1000] bg-white/20 p-2 rounded-full text-white hover:bg-white/40 border border-white/30 backdrop-blur-sm transition"
+                    className="fixed top-4 right-4 z-[100000] bg-white/20 p-2 rounded-full text-white hover:bg-white/40 border border-white/30 backdrop-blur-sm transition"
                     aria-label="Exit fullscreen"
                   >
                     <X className="w-5 h-5" />
                   </button>
                 )}
 
-                <div className="relative w-full h-full flex-grow">
-                  <div className="absolute top-0 left-0 w-full h-[65px] md:h-[75px] z-[99] bg-black pointer-events-auto flex items-center px-4 md:px-5">
-                    <span className="text-white/60 text-xs font-bold truncate max-w-xs md:max-w-md">
+                <div className="relative flex-1 min-h-0 w-full bg-black flex items-center justify-center overflow-hidden">
+                  <div className="absolute top-0 left-0 w-full h-12 md:h-14 z-[99] bg-black pointer-events-auto flex items-center px-4 md:px-5 pr-14">
+                    <span className="text-white/70 text-xs font-bold truncate max-w-xs md:max-w-lg">
                       {currentVideo.title}
                     </span>
                   </div>
 
-                  <div className="absolute bottom-0 left-0 w-full h-[60px] md:h-[65px] z-[99] bg-black pointer-events-auto flex items-center justify-end px-4 md:px-5">
-                    <span className="text-[10px] md:text-xs font-bold text-slate-500/80 mt-2 mr-1">
+                  <div className="absolute bottom-0 left-0 w-full h-12 md:h-14 z-[99] bg-black pointer-events-auto flex items-center justify-end px-4 md:px-5">
+                    <span className="text-[10px] md:text-xs font-bold text-slate-400">
                       {siteConfig.brandName}
                     </span>
                   </div>
@@ -337,7 +346,7 @@ function VideoLessonsContent() {
                   <iframe
                     ref={playerRef}
                     onLoad={onIframeLoad}
-                    className="absolute top-0 left-0 w-full h-full z-0 pointer-events-auto"
+                    className="w-full h-full z-0 pointer-events-auto"
                     src={getSecuredVideoUrl(currentVideo.youtubeId)}
                     title={currentVideo.title}
                     frameBorder="0"
@@ -347,9 +356,9 @@ function VideoLessonsContent() {
 
                 {/* Fullscreen Controls */}
                 {isFullscreen && (
-                  <div className="w-full bg-black/95 border-t border-white/15 px-3 py-2.5 md:px-6 md:py-3 z-[1000] flex flex-col gap-2.5 shrink-0">
+                  <div className="w-full bg-black border-t border-white/15 px-3 py-2.5 md:px-6 md:py-3 z-[100000] flex flex-col gap-2.5 shrink-0">
                     <div className="flex items-center gap-3 w-full">
-                      <span className="text-xs font-bold w-10 text-right text-slate-300">{formatTime(currentTime)}</span>
+                      <span className="text-xs font-bold w-10 text-right text-slate-300 font-mono">{formatTime(currentTime)}</span>
                       <input
                         type="range"
                         min="0"
@@ -361,7 +370,7 @@ function VideoLessonsContent() {
                         }}
                         className="flex-1 h-2 rounded-lg appearance-none cursor-pointer accent-red-600 focus:outline-none"
                       />
-                      <span className="text-xs font-bold w-10 text-slate-300">{formatTime(duration)}</span>
+                      <span className="text-xs font-bold w-10 text-slate-300 font-mono">{formatTime(duration)}</span>
                     </div>
 
                     <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -564,9 +573,7 @@ function VideoLessonsContent() {
                           className="w-full h-full object-cover opacity-85"
                         />
                         {isActive && (
-                          <div
-                            className="absolute inset-0 flex items-center justify-center bg-black/50"
-                          >
+                          <div className="absolute inset-0 flex items-center justify-center bg-black/50">
                             <Play className="w-5 h-5 text-white fill-white" />
                           </div>
                         )}
